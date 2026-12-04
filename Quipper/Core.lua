@@ -518,14 +518,15 @@ ns.SkillUnlocks = {
         [300] = "Dirge's Kickin' Chimaerok Chops",
     },
     FIRSTAID = {
-        [40]  = "Heavy Linen Bandages",
-        [80]  = "Wool Bandages",
-        [115] = "Heavy Wool Bandages",
+        [40]  = "Heavy Linen Bandages & Minor Healing Potions",
+        [80]  = "Wool Bandages & Lesser Healing Potions",
+        [115] = "Heavy Wool Bandages & Healing Potions",
         [150] = "Silk Bandages",
-        [180] = "Heavy Silk Bandages",
-        [210] = "Mageweave Bandages",
+        [180] = "Heavy Silk Bandages & Greater Healing Potions",
+        [210] = "Mageweave Bandages & Superior Healing Potions",
         [240] = "Heavy Mageweave Bandages",
         [260] = "Runecloth Bandages",
+        [275] = "Major Healing Potions",
         [290] = "Heavy Runecloth Bandages",
     },
     LOCKPICKING = {
@@ -543,12 +544,12 @@ ns.SkillUnlocks = {
     ALCHEMY = {
         [60]  = "Swiftness & Minor Mana Potions",
         [75]  = "Journeyman Alchemy",
-        [110] = "Healing Potions",
+        [110] = "Lesser Mana Potions & Elixirs",
         [150] = "Expert Alchemy & Free Action Potions",
-        [200] = "Greater Healing & Arcane Elixirs",
+        [200] = "Arcane Elixirs & Greater Mana Potions",
         [225] = "Artisan Alchemy & Transmutations",
         [250] = "Greater Protection Potions",
-        [275] = "Transmute: Arcanite & Major Potions",
+        [275] = "Transmute: Arcanite & Major Mana Potions",
         [280] = "Elixir of the Mongoose",
         [300] = "endgame Flasks",
     },
@@ -668,6 +669,7 @@ ns.SkillTriggerStep = {
     FISHING        = 1,
     LOCKPICKING    = 1,
     COMPREHENSION  = 1,
+    ENCHANTING     = 1,
     WEAPONS        = 5,
     RANGED         = 5,
     WANDS          = 5,
@@ -676,7 +678,6 @@ ns.SkillTriggerStep = {
     FIRSTAID       = 10,
     ALCHEMY        = 20,
     BLACKSMITHING  = 20,
-    ENCHANTING     = 20,
     ENGINEERING    = 20,
     LEATHERWORKING = 20,
     TAILORING      = 20,
@@ -711,6 +712,7 @@ ns.SkillCadenceGroup = {
     FISHING        = "gathering",
     LOCKPICKING    = "gathering",
     COMPREHENSION  = "gathering",
+    ENCHANTING     = "gathering",
     WEAPONS        = "combat",
     RANGED         = "combat",
     WANDS          = "combat",
@@ -719,7 +721,6 @@ ns.SkillCadenceGroup = {
     FIRSTAID       = "secondary",
     ALCHEMY        = "crafting",
     BLACKSMITHING  = "crafting",
-    ENCHANTING     = "crafting",
     ENGINEERING    = "crafting",
     LEATHERWORKING = "crafting",
     TAILORING      = "crafting",
@@ -731,8 +732,12 @@ function ns.IsSkillTriggerRank(skillName, rank)
     if ns.GetSkillUnlock(skillName, rank) ~= nil then return true end
     if ns.SkillMilestones[rank] == true then return true end
     local cat = ns.ResolveSkillCategory(skillName)
-    local db = ns.EnsureDB()
     local grp = ns.SkillCadenceGroup[cat] or "crafting"
+    -- High-rank combat skills (Weapons/Ranged/Wands/Defense >= 150) ding slowly, so celebrate every point!
+    if grp == "combat" and rank >= 150 then
+        return true
+    end
+    local db = ns.EnsureDB()
     local step = (db.settings.skillSteps and db.settings.skillSteps[grp]) or ns.SkillTriggerStep[cat] or 20
     if step <= 0 then return false end -- 0 = Milestones Only
     return (rank % step == 0)

@@ -875,8 +875,8 @@ local function buildOptionsContents(parent, isStandalone)
     y = y - 22
 
     local cadDefs = {
-        { key = "gathering", label = "Herb / Mine / Skin / Fish / Lock / Comp" },
-        { key = "combat",    label = "Weapons & Defense" },
+        { key = "gathering", label = "Gather / Fish / Lock / Comp / Ench" },
+        { key = "combat",    label = "Weapons & Defense (<150; 150+ every 1)" },
         { key = "secondary", label = "Cooking & First Aid" },
         { key = "crafting",  label = "Batch Crafting Professions" },
     }
