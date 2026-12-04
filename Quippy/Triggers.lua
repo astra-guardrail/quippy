@@ -240,23 +240,41 @@ local function updateToastButtons(f, line)
     end
 end
 
-local function resetToastHideTimer(f)
+local function isInteractingWithToast(f)
+    if not f or not f:IsShown() then return false end
+    if f.isDragging then return true end
+    if f.IsMouseOver and f:IsMouseOver() then return true end
+    if f.channelMenu and f.channelMenu:IsShown() then return true end
+    if f.typeMenu and f.typeMenu:IsShown() then return true end
+    return false
+end
+
+local function cancelToastHideTimer()
     if toastHideTimer then
         toastHideTimer:Cancel()
         toastHideTimer = nil
     end
-    if not f then return end
+end
+
+local function resetToastHideTimer(f, delayOverride)
+    cancelToastHideTimer()
+    if not f or not f:IsShown() then return end
     local db = ns.EnsureDB()
-    local hideSec = (db.settings and db.settings.toastDuration) or 25
+    local hideSec = delayOverride or (db.settings and db.settings.toastDuration) or 25
     toastHideTimer = C_Timer.NewTimer(hideSec, function()
-        if f:IsShown() then
-            if InCombatLockdown() then
-                f.hideAfterCombat = true
-            else
-                if f.channelMenu then f.channelMenu:Hide() end
-                if f.typeMenu then f.typeMenu:Hide() end
-                f:Hide()
-            end
+        toastHideTimer = nil
+        if not f:IsShown() then return end
+        -- Never auto-dismiss while the user is hovering, dragging, clicking, or has a menu open!
+        if isInteractingWithToast(f) then
+            resetToastHideTimer(f, 2)
+            return
+        end
+        if InCombatLockdown() then
+            f.hideAfterCombat = true
+        else
+            if f.channelMenu then f.channelMenu:Hide() end
+            if f.typeMenu then f.typeMenu:Hide() end
+            f:Hide()
         end
     end)
 end
@@ -273,8 +291,27 @@ local function ensureToastFrame()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetScript("OnDragStart", function(self)
+        self.isDragging = true
+        cancelToastHideTimer()
+        self:StartMoving()
+    end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.isDragging = false
+        resetToastHideTimer(self)
+    end)
+    f:SetScript("OnEnter", function(self)
+        cancelToastHideTimer()
+    end)
+    f:SetScript("OnLeave", function(self)
+        if not isInteractingWithToast(self) then
+            resetToastHideTimer(self)
+        end
+    end)
+    f:SetScript("OnMouseDown", function(self)
+        resetToastHideTimer(self)
+    end)
     f:SetClampedToScreen(true)
     f:SetFrameStrata("DIALOG")
     if f.SetBackdrop then
@@ -332,7 +369,7 @@ local function ensureToastFrame()
     infoTxt:SetText("?")
     infoBtn:SetScript("OnEnter", function(self)
         self:SetBackdropColor(0.32, 0.21, 0.10, 1)
-        resetToastHideTimer(f)
+        cancelToastHideTimer()
         if GameTooltip and f.triggerReason then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:ClearLines()
@@ -347,6 +384,9 @@ local function ensureToastFrame()
     infoBtn:SetScript("OnLeave", function(self)
         self:SetBackdropColor(0.18, 0.13, 0.07, 0.95)
         if GameTooltip then GameTooltip:Hide() end
+        if not isInteractingWithToast(f) then
+            resetToastHideTimer(f)
+        end
     end)
     infoBtn:Hide()
     f.infoBtn = infoBtn
@@ -378,8 +418,16 @@ local function ensureToastFrame()
         fs:SetTextColor(1, 0.88, 0.65, 1)
         fs:SetText(label)
         b.label = fs
-        b:SetScript("OnEnter", function(self) self:SetBackdropColor(0.32, 0.21, 0.10, 1) end)
-        b:SetScript("OnLeave", function(self) self:SetBackdropColor(0.20, 0.14, 0.08, 1) end)
+        b:SetScript("OnEnter", function(self)
+            self:SetBackdropColor(0.32, 0.21, 0.10, 1)
+            cancelToastHideTimer()
+        end)
+        b:SetScript("OnLeave", function(self)
+            self:SetBackdropColor(0.20, 0.14, 0.08, 1)
+            if not isInteractingWithToast(f) then
+                resetToastHideTimer(f)
+            end
+        end)
     end
 
     local function mkBtn(label, w, onClick)
