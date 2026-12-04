@@ -1,35 +1,43 @@
-# Quippy (WoW Forever Addon)
+# Quippy (World of Warcraft: Forever Addon)
 
-A campfire, Well-Fed XP feast, snack/drink, Polymorph, skill-up, and level-up RP companion addon for **World of Warcraft: Forever** (`Interface: 16001`) packed with **3,301 unique speech lines**.
+An immersive, deeply in-character roleplay & career-data quip companion for **World of Warcraft: Forever** (`Interface: 16001`) packed with **4,279 unique lines**.
 
 ## Features
 
-- **Campfire Resting Triggers** (`Cozy Fire`, campfires, sleeping bags, camp tents, outdoor resting):
-  - **50% Career-Data Templates (`Data_Templates.lua` — 311 lines):** Powered by your persistent `QuippyDB` career database.
-  - **30% Contextual Conversation Starters (`Data_Starters.lua` — 553 lines):** Race, Class, Zone, and Nearest Dungeon questions (100% end in `?`).
-  - **20% Fireside RP (`Data_Fireside.lua`):** Campfire lore, tall tales, and class/race reflections.
-- **Well-Fed (+5% XP) Feast Triggers (`Data_Food.lua` — 203 lines):** Dedicated culinary templates, food conversation starters, and XP feast banter.
-- **Eat or Drink Anything Triggers (`Data_EatDrink.lua` — 124 lines):** Quick snacks, water, mana breaks, party/nearby-mob context, and exact consumed-item banter.
-- **Polymorph Casts (`Data_Polymorph.lua` — 30 lines):** Sheep quips on Polymorph casts.
-- **Skill-Ups & Milestones (`Data_Skills_*.lua` — 1,798 lines):** Every gathering, crafting, secondary (including WoW Forever Comprehension), weapon, wand, ranged, defense, and lockpicking skill with unlock callouts and Herbalism + Alchemy recipe awareness.
-- **Level-Ups / Ding! (`Data_Fireside.lua` — 110 lines):** General, career-data, class-specific, and exact milestone celebrations (6, 10, 20, 30, 40, 50, 59, 60) that bypass the 60s global cooldown.
-- **Taint-Free Click-to-Say Toast + Channel Menu:** Uses Blizzard `SecureActionButtonTemplate` macro buttons (`[Say]`, `[≡]` channel picker, `[Reroll]`, `[Dismiss]`) and keybindings (`Bindings.xml`) so speaking in `/say`, `/party`, `/raid`, `/guild`, `/yell`, or `/emote` never triggers Blizzard UI blocks.
+- **Pure In-Character Azerothian Roleplay:** All quips are written in-character, with numeric skill ranks, levels, and career tallies tucked cleanly into parentheses (e.g. `(Herbalism 70)`, `(Level 40)`) so speech never breaks immersion.
+- **Per-Character Selectable Attitudes (`/quippy` → `Attitude:`):** Choose **Auto (Race)**, **Neutral**, **Orc** (lovably dim & blunt), or **Skyborne** (haughty Zephras Isle refinement) independently per character without changing triggers, factual details, or chat channels.
+- **Persistent Career Database (`QuippyDB`):** Tracks per-mob kills (including gray & level-60 kills), spells cast, quests, deaths, deathless streaks, campfires rested, Well-Fed meals, herbs picked, looted/crafted items, and zones visited across sessions.
+- **Smart Automatic Triggers** (all toggleable in `/quippy` Options, with a hoverable `?` tooltip showing what triggered each popup):
+  - **Campfire Resting:** 50% career-data stories, 30% race/class/zone/dungeon campfire questions (`?`), 20% fireside RP.
+  - **Well-Fed Feasts & Eat/Drink Anything:** Taint-free bag diff detects the exact food/drink consumed, plus party-member and nearby-mob context lines.
+  - **Skill-Ups & WoW Forever Milestones:** Exact WoW Forever unlock callouts across every gathering, crafting, secondary (including First Aid Healing Potions and Mage Comprehension), combat, wand, ranged, and lockpicking skill — plus Herbalism picked-herb & skill-filtered Alchemy recipe awareness.
+  - **Level-Ups:** General, class-specific, and exact milestone celebrations (6, 10, 20, 30, 40, 50, 59, 60) that bypass the 60s global cooldown and queue cleanly during combat.
+  - **Hearthstone & Astral Recall:** 215 in-character farewells triggered at cast start (so you can speak before teleporting), naming your bind location 30% of the time.
+  - **Flight Paths (Gryphon / Hippogryph / Wind Rider / Bat):** 300 route-, destination-, departure-, and beast-aware RP lines triggered on takeoff and via `/quip` mid-flight.
+  - **Autorun / Autoride Travel:** Typing `/quip` while moving on foot or mounted automatically serves an in-character travel quip.
+  - **Polymorph Casts:** 30 Dalaran/Kirin Tor Mage sheep quips.
+- **Taint-Free Click-to-Say Toast:** Uses Blizzard `SecureActionButtonTemplate` macro buttons (`[Say]`, `[≡]` channel picker for `/s`, `/p`, `/g`, `/ra`, `/y`, `/e`, `/1`, `[Reroll]`, `[Topic:]` switcher, `[Dismiss]`) and pauses auto-dismiss whenever you hover, drag, click, or browse menus.
 
 ## Installation
 
+Copy the `Quippy` folder into your WoW Forever `Interface\AddOns\` directory:
+
 ```powershell
-Copy-Item -Recurse -Force "C:\Users\kyle\.gemini\antigravity\scratch\quippy\Quippy" "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\"
+Copy-Item -Recurse -Force ".\Quippy" "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\"
 ```
 
-Restart WoW Forever and enable **Quippy** on the AddOns menu.
+Launch WoW Forever and ensure **Quippy** is enabled in the AddOns list.
 
-## Slash Commands (`/quippy` and `/quip`)
+## Slash Commands
 
-- `/quip` — Generate an arbitrary quip from any applicable pool
-- `/quippy` — Open the WoW-style Quippy Options panel
-- `/quip campfire` | `/quip data` | `/quip starter` | `/quip rp`
-- `/quip food` | `/quip eat` | `/quip drink` | `/quip poly`
-- `/quip skill <name> <rank>` — Preview a skill-up or milestone quip
-- `/quip ding [level]` — Preview a level-up quip
+- `/quip` — Generate a random quip (or an **On the Road** / **In Flight** quip if currently moving/flying)
+- `/quippy` — Open the WoW-style Quippy Options panel (also under **Options → AddOns → Quippy**)
+- `/quip attitude [auto|neutral|orc|skyborne]` — Open the per-character Attitude pane or switch voices
+- `/quip campfire | data | starter | rp | food | eat | drink | poly | hearth | travel | run | ride | flight`
+- `/quip skill <name> <rank>` | `/quip ding [level]`
 - `/quip stats` | `/quip resetstats` | `/quip count`
 - `/quip channel <SAY|PARTY|EMOTE|SELF>` | `/quip cooldown <seconds>` | `/quip toggle`
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
