@@ -9,3 +9,4 @@ ignore:
   - .gitignore
   - README.md
   - dist
+  - assets
