@@ -141,11 +141,13 @@ local TRIGGER_LABELS = {
     levelup     = "Level Up!",
     hearthstone = "Hearthstone",
     travel      = "On the Road",
+    flight      = "In Flight",
 }
 
 local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
     { key = "travel",      label = "On the Road" },
+    { key = "flight",      label = "In Flight" },
     { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
     { key = "data",        label = "Career Story" },
@@ -176,6 +178,8 @@ local function generateLineForMode(mode)
         return ns.GenerateHearthstoneLine()
     elseif mode == "travel" then
         return ns.GenerateTravelLine()
+    elseif mode == "flight" then
+        return ns.GenerateFlightLine()
     elseif mode == "starter" then
         return ns.GenerateCampfireLine("starter")
     elseif mode == "data" then
@@ -992,6 +996,44 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
     wasDrinking = hasDrinking
 end)
 
+-- Flight Path takeoff auto-trigger (Gryphon / Hippogryph / Wind Rider / Bat)
+local wasOnTaxi = false
+local lastFlightQuipAt = 0
+
+ns.RegisterEvent("PLAYER_CONTROL_LOST", function()
+    C_Timer.After(1.2, function()
+        local onTaxi = UnitOnTaxi and (UnitOnTaxi("player") and true or false) or false
+        if onTaxi and not wasOnTaxi then
+            wasOnTaxi = true
+            if not isTriggerEnabled("flight") then return end
+            if InCombatLockdown() then return end
+            local now = time()
+            if (now - lastFlightQuipAt) < 15 then return end
+            lastFlightQuipAt = now
+            lastAutoQuipAt = now
+
+            local line = ns.GenerateFlightLine()
+            local af = ns.activeFlight or {}
+            local mountName = (af.mount and af.mount ~= "") and af.mount or "flight mount"
+            local reason = "Took flight on a " .. mountName
+            if af.from and af.from ~= "" and af.to and af.to ~= "" then
+                reason = string.format("Took flight (%s): %s -> %s", mountName, af.from, af.to)
+            elseif af.to and af.to ~= "" then
+                reason = string.format("Took flight (%s) bound for %s", mountName, af.to)
+            elseif af.from and af.from ~= "" then
+                reason = string.format("Took flight (%s) from %s", mountName, af.from)
+            end
+            ns.SpeakLine(line, false, "flight", reason)
+        end
+    end)
+end)
+
+ns.RegisterEvent("PLAYER_CONTROL_GAINED", function()
+    if not (UnitOnTaxi and UnitOnTaxi("player")) then
+        wasOnTaxi = false
+    end
+end)
+
 -- Catch WoW Forever campfire/tent resting outside capital cities (even if buff name varies)
 ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
     local resting = IsResting and (IsResting() and true or false) or false
@@ -1168,6 +1210,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "skillup",     label = "Skill-Ups & Milestones",  col = 0, row = 2 },
         { key = "levelup",     label = "Level-Ups (Ding!)",       col = 1, row = 2 },
         { key = "hearthstone", label = "Hearthstone / Recall",    col = 0, row = 3 },
+        { key = "flight",      label = "Flight Paths (Gryphon/Bat)", col = 1, row = 3 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,

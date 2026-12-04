@@ -290,6 +290,14 @@ function ns.BuildSpeechContext()
         end
     end
 
+    local fFrom = ""
+    local fTo = ""
+    local fMount = "gryphon"
+    local fMountKey = "GRYPHON"
+    if ns.GetActiveFlightInfo then
+        fFrom, fTo, fMount, fMountKey = ns.GetActiveFlightInfo(faction, subzone ~= "" and subzone or zone, zone)
+    end
+
     local raw = {
         kills = stats.kills or 0,
         topMob = topMob,
@@ -360,6 +368,10 @@ function ns.BuildSpeechContext()
         money = money,
         hearthstones = stats.hearthstones or 0,
         hearthDest = hearthRaw,
+        flightFrom = fFrom,
+        flightTo = fTo,
+        flightMount = fMount,
+        flightMountKey = fMountKey,
         jumps = stats.jumps or 0,
         zonesCount = uniqueZones,
         favZone = favZone,
@@ -381,6 +393,9 @@ function ns.BuildSpeechContext()
         subzone = subzone ~= "" and subzone or zone,
         hearth = hearth,
         hearthDest = hearthRaw,
+        flightFrom = fFrom ~= "" and fFrom or (subzone ~= "" and subzone or zone),
+        flightTo = fTo,
+        flightMount = fMount,
         dungeon = dungeonName,
         gold = ns.FormatGold(money),
         goldEarned = ns.FormatGold(stats.goldEarnedCopper or 0),
@@ -823,3 +838,120 @@ end
 ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
     ns.RefreshBagConsumablesNow()
 end)
+
+-- 12. Taint-free Flight Path (Taxi) departure, destination, and lore-accurate beast tracker
+ns.activeFlight = {
+    from = "",
+    to = "",
+    mount = "gryphon",
+    mountKey = "GRYPHON",
+    startedAt = 0,
+}
+
+local KALIMDOR_KEYWORDS = {
+    "darnassus", "rut'theran", "auberdine", "darkshore", "astranaar", "ashenvale", "talrendis", "azshara",
+    "talonbranch", "felwood", "everlook", "winterspring", "moonglade", "nighthaven", "stonetalon", "desolace",
+    "nijel", "feathermoon", "thalanaar", "feralas", "theramore", "dustwallow", "gadgetzan", "tanaris",
+    "marshal's refuge", "un'goro", "cenarion hold", "silithus", "ratchet", "orgrimmar", "thunder bluff",
+    "crossroads", "taurajo", "splintertree", "zoram", "bloodvenom", "sun rock", "shadowprey", "brackenwall",
+    "freewind", "mojache", "barrens", "mulgore", "durotar", "thousand needles",
+}
+
+local FORSAKEN_BAT_KEYWORDS = {
+    "undercity", "tirisfal", "sepulcher", "silverpine", "tarren mill", "hillsbrad", "hammerfall",
+    "arathi", "revantusk", "hinterlands", "light's hope", "plaguelands", "brill", "bulwark",
+}
+
+local function cleanTaxiLocale(rawName)
+    local s = ns.SafeStr(rawName, "")
+    if s == "" then return "" end
+    -- Strip ", Zone Name" suffix (e.g. "The Crossroads, The Barrens" -> "The Crossroads")
+    local short = s:match("^([^,]+)")
+    if short then
+        short = short:gsub("^%s*(.-)%s*$", "%1")
+        if short ~= "" then return short end
+    end
+    return s
+end
+
+local function inferFlightMount(faction, fromName, zoneName)
+    local hay = ((fromName or "") .. " " .. (zoneName or "")):lower()
+    if faction == "Alliance" then
+        for _, kw in ipairs(KALIMDOR_KEYWORDS) do
+            if hay:find(kw, 1, true) then
+                return "hippogryph", "HIPPOGRYPH"
+            end
+        end
+        return "gryphon", "GRYPHON"
+    elseif faction == "Horde" then
+        for _, kw in ipairs(FORSAKEN_BAT_KEYWORDS) do
+            if hay:find(kw, 1, true) then
+                return "bat", "BAT"
+            end
+        end
+        return "wind rider", "WINDRIDER"
+    end
+    return "gryphon", "GRYPHON"
+end
+
+function ns.GetActiveFlightInfo(faction, fallbackFrom, zoneName)
+    local onTaxi = UnitOnTaxi and (UnitOnTaxi("player") and true or false) or false
+    local af = ns.activeFlight
+    if onTaxi or (af.startedAt > 0 and (time() - af.startedAt) <= 180 and af.to ~= "") then
+        local fr = (af.from and af.from ~= "") and af.from or (fallbackFrom or "")
+        local to = af.to or ""
+        local m, mk = af.mount, af.mountKey
+        if not m or m == "" then
+            m, mk = inferFlightMount(faction, fr, zoneName)
+        end
+        return fr, to, m, mk
+    end
+    local m, mk = inferFlightMount(faction, fallbackFrom, zoneName)
+    return fallbackFrom or "", "", m, mk
+end
+
+local cachedTaxiDeparture = ""
+ns.RegisterEvent("TAXIMAP_OPENED", function()
+    cachedTaxiDeparture = ""
+    if NumTaxiNodes and TaxiNodeGetType and TaxiNodeName then
+        local ok, n = pcall(NumTaxiNodes)
+        n = ok and ns.SafeNum(n, 0) or 0
+        for i = 1, n do
+            local okT, nType = pcall(TaxiNodeGetType, i)
+            if okT and nType == "CURRENT" then
+                local okN, nName = pcall(TaxiNodeName, i)
+                if okN then
+                    cachedTaxiDeparture = cleanTaxiLocale(nName)
+                    break
+                end
+            end
+        end
+    end
+    if cachedTaxiDeparture == "" then
+        local sub = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+        local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+        cachedTaxiDeparture = (sub ~= "") and sub or z
+    end
+end)
+
+-- Safe read-only post-hook on TakeTaxiNode to capture exact departure & destination names
+if type(TakeTaxiNode) == "function" and hooksecurefunc then
+    hooksecurefunc("TakeTaxiNode", function(slot)
+        local okN, destRaw = pcall(TaxiNodeName, slot)
+        local dest = okN and cleanTaxiLocale(destRaw) or ""
+        local from = cachedTaxiDeparture
+        if not from or from == "" then
+            local sub = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+            local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+            from = (sub ~= "") and sub or z
+        end
+        local faction = ns.SafeStr(UnitFactionGroup("player"), "")
+        local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+        local m, mk = inferFlightMount(faction, from, zone)
+        ns.activeFlight.from = from
+        ns.activeFlight.to = dest
+        ns.activeFlight.mount = m
+        ns.activeFlight.mountKey = mk
+        ns.activeFlight.startedAt = time()
+    end)
+end

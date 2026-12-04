@@ -91,6 +91,7 @@ function ns.EnsureDB()
             skillup = true,
             levelup = true,
             hearthstone = true,
+            flight = true,
         },
         skillSteps = {
             gathering = 1,
@@ -103,10 +104,11 @@ function ns.EnsureDB()
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
+        if s.triggers.flight == nil then s.triggers.flight = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -1088,6 +1090,56 @@ function ns.GetTravelState()
     return nil
 end
 
+-- Flight Path (Gryphon / Hippogryph / Wind Rider / Bat) RP quip generator:
+--   Uses live departure ({flightFrom}), destination ({flightTo}), lore-accurate beast ({flightMount}), & Attitude!
+function ns.GenerateFlightLine()
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local F = ns.FlightQuips
+    if not F then
+        return ns.ApplyAttitudeTone("High above the dust and blades, with only strong wings and clouds for company.", att), "flight"
+    end
+
+    -- 70% bespoke Attitude pool when Orc or Skyborne attitude is active
+    if att ~= "NEUTRAL" and F.Attitude and F.Attitude[att] and math.random() < 0.70 then
+        local aLine = ns.PickTemplatedLine(F.Attitude[att], ctx)
+        if aLine then return aLine, "flight" end
+    end
+
+    local hasFrom = ctx.raw.flightFrom and ctx.raw.flightFrom ~= ""
+    local hasTo = ctx.raw.flightTo and ctx.raw.flightTo ~= ""
+    local mountPool = F.ByMount and F.ByMount[ctx.raw.flightMountKey]
+    local r = math.random()
+    local line
+
+    if hasFrom and hasTo then
+        if r < 0.40 and F.Route then
+            line = ns.PickTemplatedLine(F.Route, ctx)
+        elseif r < 0.60 and F.Destination then
+            line = ns.PickTemplatedLine(F.Destination, ctx)
+        elseif r < 0.72 and F.Departure then
+            line = ns.PickTemplatedLine(F.Departure, ctx)
+        elseif r < 0.87 and mountPool then
+            line = ns.PickTemplatedLine(mountPool, ctx)
+        end
+    elseif hasFrom then
+        if r < 0.35 and F.Departure then
+            line = ns.PickTemplatedLine(F.Departure, ctx)
+        elseif r < 0.65 and mountPool then
+            line = ns.PickTemplatedLine(mountPool, ctx)
+        end
+    else
+        if r < 0.40 and mountPool then
+            line = ns.PickTemplatedLine(mountPool, ctx)
+        end
+    end
+
+    if not line and F.General then
+        line = ns.PickTemplatedLine(F.General, ctx)
+    end
+    return ns.ApplyAttitudeTone(line or "Strong wings beat steady against the high breeze.", att), "flight"
+end
+
 -- On-the-Road Travel RP quip generator (autorunning on foot, autoriding mounted, or flight path)
 function ns.GenerateTravelLine(forceKind)
     local ctx = ns.BuildSpeechContext()
@@ -1097,21 +1149,18 @@ function ns.GenerateTravelLine(forceKind)
         kind = (IsMounted and IsMounted()) and "riding" or "running"
     end
 
-    if att ~= "NEUTRAL" and kind ~= "flight" and math.random() < 0.70 then
+    if kind == "flight" then
+        return ns.GenerateFlightLine()
+    end
+
+    if att ~= "NEUTRAL" and math.random() < 0.70 then
         local aKey = (kind == "riding") and "TRAVEL_RIDE" or "TRAVEL_RUN"
         local aLine = pickAttitudePool(att, aKey, ctx)
         if aLine then return aLine, "travel" end
     end
 
     local T = ns.TravelQuips or {}
-    local pool
-    if kind == "flight" then
-        pool = T.Flight
-    elseif kind == "riding" then
-        pool = T.Riding
-    else
-        pool = T.Running
-    end
+    local pool = (kind == "riding") and T.Riding or T.Running
     local line = ns.PickTemplatedLine(pool, ctx)
     return ns.ApplyAttitudeTone(line or "The road stretches long ahead, yet my stride holds steady.", att), "travel"
 end
@@ -1266,6 +1315,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.HearthstoneByClass)
     total = total + countTbl(ns.AttitudeQuips)
     total = total + countTbl(ns.TravelQuips)
+    total = total + countTbl(ns.FlightQuips)
     return total
 end
 
@@ -1298,7 +1348,10 @@ SlashCmdList["QUIP"] = function(msg)
     if cmd == "" then
         -- If you type plain `/quip` while autorunning, autoriding, or on a flight path, give a Travel quip!
         local tState = ns.GetTravelState()
-        if tState then
+        if tState == "flight" then
+            local line = ns.GenerateFlightLine()
+            ns.SpeakLine(line, true, "flight")
+        elseif tState then
             local line = ns.GenerateTravelLine(tState)
             ns.SpeakLine(line, true, "travel")
         else
@@ -1317,9 +1370,9 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "ride" or cmd == "riding" or cmd == "mount" then
         local line = ns.GenerateTravelLine("riding")
         ns.SpeakLine(line, true, "travel")
-    elseif cmd == "flight" or cmd == "fly" then
-        local line = ns.GenerateTravelLine("flight")
-        ns.SpeakLine(line, true, "travel")
+    elseif cmd == "flight" or cmd == "fly" or cmd == "taxi" or cmd == "gryphon" or cmd == "bat" then
+        local line = ns.GenerateFlightLine()
+        ns.SpeakLine(line, true, "flight")
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         if ns.ToggleOptionsPanel then ns.ToggleOptionsPanel() end
     elseif cmd == "campfire" or cmd == "fire" then
