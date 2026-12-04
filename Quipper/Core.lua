@@ -422,6 +422,8 @@ ns.SkillCategories = {
     ["fishing"] = "FISHING",
     ["lockpicking"] = "LOCKPICKING",
     ["poisons"] = "LOCKPICKING",
+    ["comprehension"] = "COMPREHENSION",
+    ["comprehend"] = "COMPREHENSION",
     ["defense"] = "DEFENSE",
     ["riding"] = "DEFENSE",
     ["unarmed"] = "WEAPONS",
@@ -592,6 +594,16 @@ ns.SkillUnlocks = {
         [250] = "Mooncloth & Runecloth Bags",
         [300] = "Robe of the Archmage & Truefaith Vestments",
     },
+    COMPREHENSION = {
+        [15]  = "Tier 2 scrolls (Cryoblast, Frog Familiars & Frost Imbues)",
+        [50]  = "Tier 3 scrolls (Cat Familiars, Weapon Imbues & Khadgar's Unlocking)",
+        [75]  = "Journeyman Comprehension & trickier arcane ciphers",
+        [150] = "Expert Comprehension & rare world-drop manuscripts",
+        [175] = "Tier 4 scrolls (Greater Flame/Frost & Precision)",
+        [225] = "Artisan Comprehension & high-arcane codices",
+        [275] = "ancient masterwork scrolls",
+        [300] = "every arcane scroll and cipher in Azeroth",
+    },
 }
 
 ns.SkillUnlockQuips = {
@@ -655,6 +667,7 @@ ns.SkillTriggerStep = {
     SKINNING       = 1,
     FISHING        = 1,
     LOCKPICKING    = 1,
+    COMPREHENSION  = 1,
     WEAPONS        = 5,
     RANGED         = 5,
     WANDS          = 5,
@@ -673,6 +686,9 @@ function ns.ResolveSkillCategory(skillName)
     local low = (skillName or ""):lower()
     if ns.SkillCategories[low] then
         return ns.SkillCategories[low]
+    end
+    if low:find("comprehen") then
+        return "COMPREHENSION"
     end
     if low:find("wand") then
         return "WANDS"
@@ -694,6 +710,7 @@ ns.SkillCadenceGroup = {
     SKINNING       = "gathering",
     FISHING        = "gathering",
     LOCKPICKING    = "gathering",
+    COMPREHENSION  = "gathering",
     WEAPONS        = "combat",
     RANGED         = "combat",
     WANDS          = "combat",
