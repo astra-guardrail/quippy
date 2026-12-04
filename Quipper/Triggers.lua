@@ -135,6 +135,7 @@ local TRIGGER_LABELS = {
     drink     = "Drink",
     polymorph = "Polymorph",
     skillup   = "Skill-Up",
+    levelup   = "Level Up!",
     arbitrary = "Random",
 }
 
@@ -398,6 +399,8 @@ local function ensureToastFrame()
         elseif pendingMode == "skillup" then
             local _, st = ns.EnsureDB()
             newLine = ns.GenerateSkillUpLine(st.lastSkillName, st.lastSkillRank)
+        elseif pendingMode == "levelup" then
+            newLine = ns.GenerateLevelUpLine(ns.lastDingLevel or UnitLevel("player"))
         elseif pendingMode == "arbitrary" then
             newLine = ns.GenerateArbitraryLine()
         else
@@ -501,14 +504,22 @@ local function tryConsumeGlobalCooldown()
 end
 
 local pendingAfterCombatSkill = nil
+local pendingAfterCombatLevel = nil
 
--- Cleanly hide any expired toast once combat ends, and fire any queued combat skill-up milestone (Weapons/Defense)
+-- Cleanly hide any expired toast once combat ends, and fire any queued combat level-up or skill-up milestone
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
     if toastFrame and toastFrame.hideAfterCombat and not InCombatLockdown() then
         toastFrame.hideAfterCombat = false
         toastFrame:Hide()
     end
-    if pendingAfterCombatSkill and not InCombatLockdown() then
+    if pendingAfterCombatLevel and not InCombatLockdown() then
+        local lvl = pendingAfterCombatLevel
+        pendingAfterCombatLevel = nil
+        pendingAfterCombatSkill = nil -- level-up takes priority over a simultaneous weapon skill-up
+        lastAutoQuipAt = time()
+        local line = ns.GenerateLevelUpLine(lvl)
+        ns.SpeakLine(line, false, "levelup")
+    elseif pendingAfterCombatSkill and not InCombatLockdown() then
         local sk = pendingAfterCombatSkill
         pendingAfterCombatSkill = nil
         if tryConsumeGlobalCooldown() then
@@ -651,6 +662,19 @@ ns.RegisterEvent("CHAT_MSG_SKILL", function(_, msg)
             onSkillUpTriggered(skillName, rank)
         end
     end
+end)
+
+-- Level-up trigger (PLAYER_LEVEL_UP): always celebrates a ding, bypassing the 60s global cooldown!
+ns.RegisterEvent("PLAYER_LEVEL_UP", function(_, newLevel)
+    if not isTriggerEnabled("levelup") then return end
+    local lvl = ns.SafeNum(newLevel, ns.SafeNum(UnitLevel("player"), 1))
+    if InCombatLockdown() then
+        pendingAfterCombatLevel = lvl
+        return
+    end
+    lastAutoQuipAt = time()
+    local line = ns.GenerateLevelUpLine(lvl)
+    ns.SpeakLine(line, false, "levelup")
 end)
 
 -- Polymorph cast trigger
@@ -854,6 +878,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "eatdrink",  label = "Eat / Drink Anything",    col = 0, row = 1 },
         { key = "polymorph", label = "Polymorph Casts",         col = 1, row = 1 },
         { key = "skillup",   label = "Skill-Ups & Milestones",  col = 0, row = 2 },
+        { key = "levelup",   label = "Level-Ups (Ding!)",       col = 1, row = 2 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,

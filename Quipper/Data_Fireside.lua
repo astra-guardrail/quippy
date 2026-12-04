@@ -215,3 +215,161 @@ ns.FiresideByRace = {
         "Keep your toes warm and your spear within reach, mon—dat's da island way.",
     },
 }
+
+-- =========================================================================
+-- LEVEL-UP ("DING!") QUIPS — General, Data-Driven, Class-Specific & Milestones
+-- =========================================================================
+
+ns.LevelUpLines = {
+    "DING {level}! Somebody tell the trainers back in {hearth} to clear their schedule!",
+    "Level {level}! That golden flash never gets old—not once!",
+    "Ding {level} right here in {subzone}! Feeling taller, sharper, and significantly more dangerous.",
+    "Officially level {level}! My enemies in {zone} just got a tiny bit smaller.",
+    "DING {level}! Full health, full spirit, and a fresh reason to visit the class trainer!",
+    "Just hit level {level}! Time to figure out how I'm going to afford all my new training.",
+    "Level {level} achieved! That pillar of golden light warmed me right down to my boots.",
+    "Ding {level}! Another notch up the ladder from humble rookie to Azeroth legend.",
+    "Hit level {level} in {zone}! Always love the free full-heal that comes with a ding.",
+    "DING {level}! My coinpurse is already trembling at the upcoming trainer bill.",
+    "Level {level} {race} {class}, reporting for duty—now with extra clout!",
+    "Ding {level}! Nothing beats that glorious chime echoing across {subzone}.",
+    "Just crossed into level {level}! Even the mobs over the ridge look mildly concerned.",
+    "DING {level}! One step stronger, one step closer to glory.",
+    "Hit level {level}! Somebody toss a firework or at least pass a congratulatory mug!",
+    "Level {level} unlocked! My trainer's about to get a whole lot richer.",
+    "Ding {level}! That golden shower of sparks beats any tavern celebration.",
+    "Made it to level {level} in one piece—well, mostly one piece!",
+    "DING {level}! Look out {dungeon}, I'm coming for you sooner than you think!",
+    "Level {level} in the books! Every hard-fought pull in {zone} paid off right there.",
+    "Ding {level}! Feeling fresh enough to pull two packs—wait, no, let's stay smart.",
+    "Hit level {level}! Just grew a whole rank wiser without even sitting by a campfire.",
+    "DING {level}! Best sound in the entire World of Warcraft.",
+    { req = "level", min = 10, t = "Level {level} reached! Time to inspect the talent tree and pretend I have a grand strategy." },
+    "Ding {level} out here in {zone}! Not a bad place to write the next chapter.",
+    "Officially a level {level} {race} {class}! Watch your step, Azeroth.",
+    "DING {level}! The experience bar finally gave in and rolled over!",
+    "Hit level {level}! Suddenly all those orange quests in my log look a lot friendlier.",
+    "Level {level}! Nothing washes away a long grind quite like that golden glow.",
+    "Ding {level}! My {attire} practically fits prouder already.",
+    "Just dinged {level}! Somebody mark this spot in {subzone} with a tiny monument.",
+    "DING {level}! Stronger stats, sharper instincts, same questionable decision-making!",
+    "Level {level} achieved! Onward to bigger fights, shinier loot, and pricier repairs!",
+    "Ding {level}! My boots have carried me far, and they're not stopping anytime soon.",
+    "Hit level {level}! Feels like five minutes ago I was running errands in the starting valley.",
+    "DING {level}! Every single point of XP earned the honest way.",
+    "Level {level} reached in {zone}! Let's celebrate by immediately finding something tougher to fight.",
+    "Ding {level}! A brand new level and zero regrets—well, maybe two regrets.",
+    "Just hit level {level}! Even the local wildlife paused to respect the golden light.",
+    "DING {level}! Put it in the chronicle—{name} just leveled up!",
+    { req = "kills", t = "DING {level}! Took {kills} career kills to get here, and I'm just warming up!" },
+    { req = "quests", t = "Level {level}! {quests} quests turned in along the road—and my log's still full!" },
+    { req = "deaths", t = "DING {level}! Only took {deaths} visits to the Spirit Healer to climb this far!" },
+    { req = "wellFed", t = "Level {level}! Shoutout to those {wellFed} Well-Fed meals—every extra 5% XP counted!" },
+    { req = "campfiresRested", t = "DING {level}! All {campfiresRested} campfires rested at paid off right on schedule!" },
+    { req = "topMob", t = "Level {level}! Couldn't have done it without all those very cooperative {topMob}!" },
+    { req = "playedHours", min = 1, t = "DING {level} after {playedHours} hours on the road—worth every single minute!" },
+    { req = "zonesCount", min = 2, t = "Level {level}! Roamed {zonesCount} zones of Azeroth to earn that golden flash!" },
+    { req = "guild", t = "DING {level} for <{guild}>! Making the banner proud out here in {zone}!" },
+    { req = "partyMember", t = "DING {level}! Thanks for the company on this climb, {partyMember}!" },
+    { req = "level", min = 10, t = "DING {level}! Fresh talent point earned—time to stare at the tree for five full minutes!" },
+    { req = "level", min = 10, t = "Level {level}! Another shiny talent point ready to lock in!" },
+    { req = "level", min = 15, t = "DING {level}! Feeling strong enough to start eyeing {dungeon}!" },
+    { req = "level", min = 25, t = "Level {level}! No longer a greenhorn—starting to feel like a real veteran of {faction}!" },
+    { req = "level", min = 35, t = "DING {level}! Every level past thirty feels like forging pure legend!" },
+    { req = "level", min = 45, t = "Level {level}! Deep into veteran territory now—the endgame horizon is glowing!" },
+    { req = "level", min = 52, t = "DING {level}! Single digits left until sixty—the home stretch is real!" },
+    { req = "level", min = 55, t = "Level {level}! Almost at the summit—Blackrock and endgame dungeons are calling!" },
+    { req = "level", min = 58, t = "DING {level}! So close to 60 I can practically hear the raid horns!" },
+}
+
+ns.LevelUpByClass = {
+    MAGE = {
+        "DING {level}! My intellect just expanded—and so did my trainer's price list for new spell ranks!",
+        "Level {level} Mage! Bigger crits, brighter frost, and even fresher conjured refreshments ahead!",
+        "Ding {level}! Arcane brilliance shining bright right here in {subzone}!",
+    },
+    WARRIOR = {
+        "DING {level}! Bigger muscles, heavier swings, and even more rage to spend!",
+        "Level {level} Warrior! Give me a tougher pack to charge—this one's already too small!",
+        "Ding {level}! Forged a little tougher with every single fight!",
+    },
+    PALADIN = {
+        "DING {level}! The Light shines a little brighter over {zone} tonight!",
+        "Level {level} Paladin! Stronger blessings, heavier hammer, unwavering resolve!",
+        "Ding {level}! Walking taller in the Light—onward for {faction}!",
+    },
+    HUNTER = {
+        "DING {level}! Keener eyes, steadier aim, and a very proud hunting partner!",
+        "Level {level} Hunter! Every beast in {zone} just moved down a notch on the food chain!",
+        "Ding {level}! Time to check the trainer for new shots and traps!",
+    },
+    ROGUE = {
+        "DING {level}! Sharper blades, quieter boots, deadlier ambushes!",
+        "Level {level} Rogue! Even the shadows just stepped aside in respect!",
+        "Ding {level}! One level slicker—check your coinpurses, folks!",
+    },
+    PRIEST = {
+        "DING {level}! Stronger heals, deeper wisdom, and slightly more patience for reckless tanks!",
+        "Level {level} Priest! Blessed by the Light (or whispered to by the Shadow) here in {subzone}!",
+        "Ding {level}! My mana pool and prayers just grew a size bigger!",
+    },
+    SHAMAN = {
+        "DING {level}! The elements roar in approval across {zone}!",
+        "Level {level} Shaman! Stronger totems, louder thunder, wilder storms ahead!",
+        "Ding {level}! The ancestors smile on this journey!",
+    },
+    WARLOCK = {
+        "DING {level}! Darker pacts, fiercer curses—my demon almost looked impressed!",
+        "Level {level} Warlock! More fel power coursing straight through my fingertips!",
+        "Ding {level}! Even the Twisting Nether felt that one!",
+    },
+    DRUID = {
+        "DING {level}! Deeper roots, sharper claws, and the wilds singing along!",
+        "Level {level} Druid! Nature's balance grows stronger with every step through {zone}!",
+        "Ding {level}! From gentle heals to fierce paws—feeling unstoppable!",
+    },
+}
+
+-- Iconic exact-level milestone celebrations
+ns.LevelUpMilestones = {
+    [6] = {
+        "DING 6! Officially past the starting scraps and stepping into the real world!",
+        "Level 6! Real abilities and real adventures start right here!",
+    },
+    [10] = {
+        "DING 10! DOUBLE DIGITS AND MY VERY FIRST TALENT POINT!",
+        "Level 10 achieved! Time to open the talent tree and begin my true build!",
+        "TEN! Double digits unlocked—officially left the starting-zone cradle behind!",
+    },
+    [20] = {
+        "DING 20! Twenty levels deep—big class abilities and classic dungeons wide open!",
+        "Level 20 milestone! Feeling like a proper seasoned adventurer now!",
+        "TWENTY! Two decades of levels—bring on the real world!",
+    },
+    [30] = {
+        "DING 30! HALFWAY TO SIXTY! What a milestone out here in {zone}!",
+        "Level 30 achieved! Halfway up the mountain and the view is glorious!",
+        "THIRTY! Officially halfway to 60—time to celebrate properly!",
+    },
+    [40] = {
+        "DING 40! MOUNT LEVEL! Goodbye endless walking—hello riding across Azeroth in style!",
+        "LEVEL 40 MILESTONE! Capstone talent unlocked and my boots can finally retire from marathon running!",
+        "FORTY! Time to raid the coinpurse for a mount and never run across the Barrens on foot again!",
+    },
+    [50] = {
+        "DING 50! FIFTY LEVELS! Only ten steps left to the legendary sixty!",
+        "Level 50 milestone! Entering the endgame homestretch across Azeroth!",
+        "FIFTY! Half a century of levels earned in fire, mud, and glory!",
+    },
+    [59] = {
+        "DING 59! ONE LAST LEVEL TO GO—sixty is right there in front of me!",
+        "Level 59! One single experience bar left between me and Azeroth's summit!",
+    },
+    [60] = {
+        "DING 60!! MAX LEVEL ACHIEVED!! Sound every horn from Stormwind to Orgrimmar!!",
+        "SIXTY!! 60/60!! Every quest, every dungeon, every campfire led right to this glorious golden flash!!",
+        "LEVEL 60!! Officially reached the summit as a level 60 {race} {class}—now the REAL game begins!!",
+        "DING SIXTY!! Drinks on {name} back in {hearth} tonight—we made it to the top!!",
+        "MAX LEVEL 60!! Raise your mugs, light the bonfires, and tell the raid bosses I'm on my way!!",
+    },
+}

@@ -89,6 +89,7 @@ function ns.EnsureDB()
             eatdrink = true,
             polymorph = true,
             skillup = true,
+            levelup = true,
         },
         skillSteps = {
             gathering = 1,
@@ -101,7 +102,9 @@ function ns.EnsureDB()
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true }
+    elseif s.triggers.levelup == nil then
+        s.triggers.levelup = true
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -743,6 +746,48 @@ function ns.IsSkillTriggerRank(skillName, rank)
     return (rank % step == 0)
 end
 
+-- Level-Up ("Ding!") quip generator (uses iconic milestone lines on 6, 10, 20, 30, 40, 50, 60!)
+function ns.GenerateLevelUpLine(newLevel)
+    local ctx = ns.BuildSpeechContext()
+    if newLevel and tonumber(newLevel) then
+        local lvl = tonumber(newLevel)
+        ctx.raw.level = lvl
+        ctx.tokens.level = tostring(lvl)
+        -- Recompute level-dependent attire for level 40 ding (mail -> plate, leather -> mail!)
+        if ctx.classFile == "HUNTER" or ctx.classFile == "SHAMAN" then
+            ctx.tokens.attire = (lvl >= 40) and "mail" or "leathers"
+        elseif ctx.classFile == "WARRIOR" or ctx.classFile == "PALADIN" then
+            ctx.tokens.attire = (lvl >= 40) and "plate" or "mail"
+        end
+    end
+
+    local lvl = tonumber(ctx.raw.level) or 1
+    ns.lastDingLevel = lvl
+    -- Mages hitting level 6 unlock Comprehension in WoW Forever!
+    if lvl == 6 and ctx.classFile == "MAGE" and math.random() < 0.70 then
+        return "DING 6! Comprehension unlocked—every mysterious scroll in Azeroth is now mine to decode!", "levelup"
+    end
+    -- Always prioritize exact iconic milestones (10, 20, 30, 40, 50, 59, 60; 70% chance on 6)
+    if ns.LevelUpMilestones and ns.LevelUpMilestones[lvl] then
+        if lvl ~= 6 or math.random() < 0.70 then
+            local mLine = ns.PickTemplatedLine(ns.LevelUpMilestones[lvl], ctx)
+            if mLine then return mLine, "levelup" end
+        end
+    end
+
+    local pool = {}
+    for _, v in ipairs(ns.LevelUpLines or {}) do pool[#pool + 1] = v end
+    if ns.LevelUpByClass and ns.LevelUpByClass[ctx.classFile] then
+        -- Add class lines twice so class flavor shines nicely
+        for _, v in ipairs(ns.LevelUpByClass[ctx.classFile]) do
+            pool[#pool + 1] = v
+            pool[#pool + 1] = v
+        end
+    end
+    local line = ns.PickTemplatedLine(pool, ctx)
+    return line or string.format("DING %s! Another step up the ladder!", ctx.tokens.level), "levelup"
+end
+
 -- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
 function ns.GenerateArbitraryLine()
     local ctx = ns.BuildSpeechContext()
@@ -862,6 +907,9 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.SkillUnlockQuips)
     total = total + #(ns.HerbPickedQuips or {})
     total = total + #(ns.HerbAlchemyQuips or {})
+    total = total + #(ns.LevelUpLines or {})
+    total = total + countTbl(ns.LevelUpByClass)
+    total = total + countTbl(ns.LevelUpMilestones)
     return total
 end
 
@@ -927,6 +975,10 @@ SlashCmdList["QUIP"] = function(msg)
         end
         local line = ns.GenerateSkillUpLine(sName, tonumber(sRank) or 100)
         ns.SpeakLine(line, true, "skillup")
+    elseif cmd == "level" or cmd == "ding" or cmd == "levelup" then
+        local lvl = tonumber(arg)
+        local line = ns.GenerateLevelUpLine(lvl)
+        ns.SpeakLine(line, true, "levelup")
     elseif cmd == "toast" or cmd == "show" then
         local line = ns.GenerateArbitraryLine()
         if ns.ShowToast then ns.ShowToast(line, "arbitrary") end
