@@ -1387,8 +1387,8 @@ local function nextStep(cur)
 end
 
 local function buildOptionsContents(parent, isStandalone)
-    local y = isStandalone and -38 or -16
-    local leftX = 18
+    local y = isStandalone and -36 or -16
+    local leftX = 20
 
     local title = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", leftX, y)
@@ -1397,9 +1397,11 @@ local function buildOptionsContents(parent, isStandalone)
 
     local subtitle = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     subtitle:SetPoint("TOPLEFT", leftX, y)
+    subtitle:SetWidth(460)
+    subtitle:SetJustifyH("LEFT")
     subtitle:SetTextColor(0.75, 0.78, 0.84)
     parent.subtitle = subtitle
-    y = y - 24
+    y = y - 22
 
     local refreshFns = {}
 
@@ -1426,8 +1428,8 @@ local function buildOptionsContents(parent, isStandalone)
         leftX, y)
 
     local attBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    attBtn:SetSize(166, 24)
-    attBtn:SetPoint("TOPLEFT", leftX + 236, y)
+    attBtn:SetSize(190, 24)
+    attBtn:SetPoint("TOPLEFT", leftX + 270, y)
     attBtn:SetScript("OnClick", function()
         if ns.ToggleAttitudePanel then
             ns.ToggleAttitudePanel()
@@ -1448,8 +1450,8 @@ local function buildOptionsContents(parent, isStandalone)
     local channels = { "SAY", "EMOTE", "PARTY", "SELF" }
     for i, ch in ipairs(channels) do
         local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-        btn:SetSize(74, 22)
-        btn:SetPoint("TOPLEFT", leftX + (i - 1) * 80, y)
+        btn:SetSize(84, 22)
+        btn:SetPoint("TOPLEFT", leftX + (i - 1) * 94, y)
         btn:SetText(ch)
         btn:SetScript("OnClick", function()
             ns.EnsureDB().settings.channel = ch
@@ -1467,7 +1469,7 @@ local function buildOptionsContents(parent, isStandalone)
             end
         end
     end
-    y = y - 36
+    y = y - 34
 
     -- Sliders helper (native WoW slider look)
     local sliderIdx = 0
@@ -1482,7 +1484,7 @@ local function buildOptionsContents(parent, isStandalone)
 
         local sl = CreateFrame("Slider", "QuippyOptSlider" .. (isStandalone and "S" or "B") .. sliderIdx, parent, "OptionsSliderTemplate")
         sl:SetPoint("TOPLEFT", leftX + 4, y)
-        sl:SetSize(280, 16)
+        sl:SetSize(320, 16)
         sl:SetMinMaxValues(minV, maxV)
         sl:SetValueStep(stepV)
         sl:SetObeyStepOnDrag(true)
@@ -1499,7 +1501,7 @@ local function buildOptionsContents(parent, isStandalone)
             sl:SetValue(v)
             valTxt:SetText(tostring(v) .. unitSuffix)
         end
-        y = y - 34
+        y = y - 32
     end
 
     addSlider("Global Internal Cooldown", 5, 300, 5, "s",
@@ -1510,23 +1512,23 @@ local function buildOptionsContents(parent, isStandalone)
         function() return ns.EnsureDB().settings.toastDuration or 25 end,
         function(v) ns.EnsureDB().settings.toastDuration = v end)
 
-    -- Triggers section (two columns)
+    -- Triggers section (two wide columns inside 500px frame)
     local trigHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     trigHeader:SetPoint("TOPLEFT", leftX, y)
     trigHeader:SetText("Active Triggers")
     y = y - 20
 
     local trigDefs = {
-        { key = "campfire",    label = "Campfire Resting",        col = 0, row = 0 },
-        { key = "food",        label = "Well-Fed (+5% XP) Feast", col = 1, row = 0 },
-        { key = "eatdrink",    label = "Eat / Drink Anything",    col = 0, row = 1 },
-        { key = "polymorph",   label = "Polymorph Casts",         col = 1, row = 1 },
-        { key = "skillup",     label = "Skill-Ups & Milestones",  col = 0, row = 2 },
-        { key = "levelup",     label = "Level-Ups (Ding!)",       col = 1, row = 2 },
-        { key = "hearthstone", label = "Hearthstone / Recall",    col = 0, row = 3 },
+        { key = "campfire",    label = "Campfire Resting",           col = 0, row = 0 },
+        { key = "food",        label = "Well-Fed (+5% XP) Feast",    col = 1, row = 0 },
+        { key = "eatdrink",    label = "Eat / Drink Anything",       col = 0, row = 1 },
+        { key = "polymorph",   label = "Polymorph Casts",            col = 1, row = 1 },
+        { key = "skillup",     label = "Skill-Ups & Milestones",     col = 0, row = 2 },
+        { key = "levelup",     label = "Level-Ups (Ding!)",          col = 1, row = 2 },
+        { key = "hearthstone", label = "Hearthstone / Recall",       col = 0, row = 3 },
         { key = "flight",      label = "Flight Paths (Gryphon/Bat)", col = 1, row = 3 },
-        { key = "cannibalize", label = "Cannibalize (Forsaken)",  col = 0, row = 4 },
-        { key = "transport",   label = "Docks / Zeps / Tram",     col = 1, row = 4 },
+        { key = "cannibalize", label = "Cannibalize (Forsaken)",     col = 0, row = 4 },
+        { key = "transport",   label = "Docks / Zeps / Tram",        col = 1, row = 4 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -1537,7 +1539,7 @@ local function buildOptionsContents(parent, isStandalone)
             function(v)
                 ns.EnsureDB().settings.triggers[td.key] = v
             end,
-            leftX + td.col * 210, y - td.row * 24)
+            leftX + td.col * 236, y - td.row * 24)
     end
     y = y - 130
 
@@ -1559,8 +1561,8 @@ local function buildOptionsContents(parent, isStandalone)
         lbl:SetText(cd.label)
 
         local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-        btn:SetSize(150, 20)
-        btn:SetPoint("TOPLEFT", leftX + 215, y)
+        btn:SetSize(176, 20)
+        btn:SetPoint("TOPLEFT", leftX + 278, y)
         btn:SetScript("OnClick", function()
             local steps = ns.EnsureDB().settings.skillSteps
             steps[cd.key] = nextStep(steps[cd.key] or 20)
@@ -1572,11 +1574,11 @@ local function buildOptionsContents(parent, isStandalone)
         end
         y = y - 24
     end
-    y = y - 10
+    y = y - 12
 
-    -- Action buttons row (4 neatly spaced buttons inside 440px panel)
+    -- Action buttons row (4 neatly spaced buttons inside 500px panel)
     local testBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    testBtn:SetSize(96, 24)
+    testBtn:SetSize(108, 24)
     testBtn:SetPoint("TOPLEFT", leftX, y)
     testBtn:SetText("Test Quip")
     testBtn:SetScript("OnClick", function()
@@ -1585,16 +1587,16 @@ local function buildOptionsContents(parent, isStandalone)
     end)
 
     local statsBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    statsBtn:SetSize(74, 24)
-    statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 6, 0)
+    statsBtn:SetSize(84, 24)
+    statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 10, 0)
     statsBtn:SetText("Stats")
     statsBtn:SetScript("OnClick", function()
         ns.PrintCareerSummary()
     end)
 
     local fbBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    fbBtn:SetSize(114, 24)
-    fbBtn:SetPoint("LEFT", statsBtn, "RIGHT", 6, 0)
+    fbBtn:SetSize(128, 24)
+    fbBtn:SetPoint("LEFT", statsBtn, "RIGHT", 10, 0)
     fbBtn:SetText("Send Feedback")
     fbBtn:SetScript("OnClick", function()
         if ns.ToggleFeedbackPanel then
@@ -1603,8 +1605,8 @@ local function buildOptionsContents(parent, isStandalone)
     end)
 
     local resetBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    resetBtn:SetSize(96, 24)
-    resetBtn:SetPoint("LEFT", fbBtn, "RIGHT", 6, 0)
+    resetBtn:SetSize(108, 24)
+    resetBtn:SetPoint("LEFT", fbBtn, "RIGHT", 10, 0)
     resetBtn:SetText("Reset Stats")
     resetBtn:SetScript("OnClick", function()
         local db = ns.EnsureDB()
@@ -1626,7 +1628,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(440, 538)
+    f:SetSize(500, 600)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -1767,7 +1769,7 @@ local function ensureAttitudeFrame()
     if attitudeFrame then return attitudeFrame end
 
     local f = CreateFrame("Frame", "QuippyAttitudeFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(560, 492)
+    f:SetSize(560, 504)
     f:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
     f:SetMovable(true)
     f:EnableMouse(true)
