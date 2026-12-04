@@ -1,0 +1,877 @@
+local _, ns = ...
+
+local SendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+
+local lastAutoQuipAt = 0
+local wasAtCampfire = false
+local wasWellFed = false
+local wasEating = false
+local wasDrinking = false
+local wasResting = false
+
+local pendingLine = nil
+local pendingMode = "campfire" -- "campfire", "food", "eat", "drink", or "polymorph"
+local toastFrame = nil
+local toastHideTimer = nil
+
+local CAPITAL_CITIES = {
+    ["Stormwind City"] = true,
+    ["Ironforge"] = true,
+    ["Darnassus"] = true,
+    ["Orgrimmar"] = true,
+    ["Thunder Bluff"] = true,
+    ["Undercity"] = true,
+}
+
+local function matchAny(str, patterns)
+    local low = str:lower()
+    for i = 1, #patterns do
+        if low:find(patterns[i], 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local CAMPFIRE_PATTERNS = {
+    "cozy fire",
+    "campfire",
+    "camp fire",
+    "fireside",
+    "hearthfire",
+    "sleeping bag",
+    "camp tent",
+    "bonfire",
+    "warmth of the",
+}
+
+local WELL_FED_EXACT = {
+    ["well fed"] = true,
+    ["well-fed"] = true,
+}
+
+local EATING_EXACT = {
+    ["food"] = true,
+    ["eating"] = true,
+    ["food & drink"] = true,
+}
+
+local DRINKING_EXACT = {
+    ["drink"] = true,
+    ["drinking"] = true,
+    ["refreshment"] = true,
+    ["food & drink"] = true,
+}
+
+local function isWellFedAura(name)
+    local low = name:lower()
+    return WELL_FED_EXACT[low] or low:find("well fed", 1, true) ~= nil
+end
+
+local function isEatingAura(name)
+    local low = name:lower()
+    return EATING_EXACT[low] == true
+end
+
+local function isDrinkingAura(name)
+    local low = name:lower()
+    return DRINKING_EXACT[low] == true
+end
+
+-- Scan player buffs safely (WoW Forever 16001 C_UnitAuras + issecretvalue guard)
+local function scanPlayerAuras()
+    local hasCampfire, hasWellFed, hasEating, hasDrinking = false, false, false, false
+    local wellFedName = nil
+
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+            local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+            if not aura then break end
+            if not ns.IsSecret(aura) then
+                local name = ns.SafeStr(aura.name, "")
+                local spellID = ns.SafeNum(aura.spellId, 0)
+                if spellID == 7353 or (name ~= "" and matchAny(name, CAMPFIRE_PATTERNS)) then
+                    hasCampfire = true
+                end
+                if name ~= "" then
+                    if isWellFedAura(name) then
+                        hasWellFed = true
+                        wellFedName = name
+                    end
+                    if isEatingAura(name) then
+                        hasEating = true
+                    end
+                    if isDrinkingAura(name) then
+                        hasDrinking = true
+                    end
+                end
+            end
+        end
+    elseif UnitBuff then
+        for i = 1, 40 do
+            local name, _, _, _, _, _, _, _, _, spellID = UnitBuff("player", i)
+            if not name then break end
+            if not ns.IsSecret(name) then
+                local sName = ns.SafeStr(name, "")
+                local sID = ns.SafeNum(spellID, 0)
+                if sID == 7353 or matchAny(sName, CAMPFIRE_PATTERNS) then hasCampfire = true end
+                if isWellFedAura(sName) then
+                    hasWellFed = true
+                    wellFedName = sName
+                end
+                if isEatingAura(sName) then hasEating = true end
+                if isDrinkingAura(sName) then hasDrinking = true end
+            end
+        end
+    end
+
+    return hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName
+end
+
+local TRIGGER_LABELS = {
+    campfire  = "Campfire",
+    food      = "Well-Fed",
+    eat       = "Eat",
+    drink     = "Drink",
+    polymorph = "Polymorph",
+    skillup   = "Skill-Up",
+    arbitrary = "Random",
+}
+
+local function sanitizeChatLine(line)
+    return (tostring(line or ""):gsub("[\r\n|]", " "))
+end
+
+local function applySecureMacro(btn, line)
+    if not btn or InCombatLockdown() then return end
+    local db = ns.EnsureDB()
+    local ch = (db.settings and db.settings.channel) or "SAY"
+    local clean = sanitizeChatLine(line)
+    if ch == "SAY" then
+        btn:SetAttribute("type", "macro")
+        btn:SetAttribute("macrotext", "/s " .. clean)
+    elseif ch == "EMOTE" then
+        btn:SetAttribute("type", "macro")
+        btn:SetAttribute("macrotext", "/e " .. clean)
+    elseif ch == "PARTY" then
+        btn:SetAttribute("type", "macro")
+        btn:SetAttribute("macrotext", "/p " .. clean)
+    else
+        btn:SetAttribute("type", nil)
+        btn:SetAttribute("macrotext", nil)
+    end
+end
+
+local function updateToastButtons(f, line)
+    if not f or InCombatLockdown() then return end
+    applySecureMacro(f.sayBtn, line)
+end
+
+-- Cozy floating toast banner:
+-- Uses SecureActionButtonTemplate with RegisterForClicks("AnyDown", "AnyUp") + useOnKeyDown=false
+-- so Blizzard's native /s macro engine speaks the line cleanly AND PostClick hides the modal on mouse-up.
+local function ensureToastFrame()
+    if toastFrame then return toastFrame end
+
+    local f = CreateFrame("Frame", "QuipperToast", UIParent, "BackdropTemplate")
+    f:SetSize(460, 98)
+    f:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 170)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    if f.SetBackdrop then
+        f:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        f:SetBackdropColor(0.08, 0.06, 0.05, 0.94)
+        f:SetBackdropBorderColor(0.95, 0.58, 0.14, 0.95)
+    end
+
+    local header = f:CreateFontString(nil, "OVERLAY")
+    header:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+    header:SetPoint("TOPLEFT", 10, -8)
+    header:SetTextColor(0.98, 0.68, 0.22, 1)
+    f.header = header
+
+    local closeX = CreateFrame("Button", nil, f)
+    closeX:SetSize(20, 20)
+    closeX:SetPoint("TOPRIGHT", -6, -5)
+    local closeTxt = closeX:CreateFontString(nil, "OVERLAY")
+    closeTxt:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+    closeTxt:SetPoint("CENTER")
+    closeTxt:SetTextColor(0.75, 0.68, 0.58, 1)
+    closeTxt:SetText("X")
+    closeX:SetScript("OnClick", function()
+        pendingLine = nil
+        if InCombatLockdown() then
+            f.hideAfterCombat = true
+        else
+            f:Hide()
+        end
+    end)
+
+    local text = f:CreateFontString(nil, "OVERLAY")
+    text:SetFont("Fonts\\FRIZQT__.TTF", 12, "")
+    text:SetPoint("TOPLEFT", 10, -24)
+    text:SetPoint("TOPRIGHT", -10, -24)
+    text:SetJustifyH("LEFT")
+    text:SetJustifyV("TOP")
+    text:SetWordWrap(true)
+    text:SetTextColor(0.96, 0.94, 0.90, 1)
+    f.text = text
+
+    local function styleBtn(b, label, w)
+        b:SetSize(w, 22)
+        if b.SetBackdrop then
+            b:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1,
+            })
+            b:SetBackdropColor(0.20, 0.14, 0.08, 1)
+            b:SetBackdropBorderColor(0.95, 0.58, 0.14, 0.85)
+        end
+        local fs = b:CreateFontString(nil, "OVERLAY")
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+        fs:SetPoint("CENTER")
+        fs:SetTextColor(1, 0.88, 0.65, 1)
+        fs:SetText(label)
+        b.label = fs
+        b:SetScript("OnEnter", function(self) self:SetBackdropColor(0.32, 0.21, 0.10, 1) end)
+        b:SetScript("OnLeave", function(self) self:SetBackdropColor(0.20, 0.14, 0.08, 1) end)
+    end
+
+    local function mkBtn(label, w, onClick)
+        local b = CreateFrame("Button", nil, f, "BackdropTemplate")
+        styleBtn(b, label, w)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+
+    -- 1. "Say" button (SecureActionButtonTemplate + useOnKeyDown=false + AnyDown/AnyUp)
+    local sayBtn = CreateFrame("Button", "QuipperSayBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
+    styleBtn(sayBtn, "Say", 86)
+    sayBtn:RegisterForClicks("AnyDown", "AnyUp")
+    sayBtn:SetAttribute("useOnKeyDown", false)
+    sayBtn:SetScript("PostClick", function(_, _, down)
+        if down then return end
+        local db = ns.EnsureDB()
+        if db.settings and db.settings.channel == "SELF" and pendingLine then
+            ns.Print('"' .. pendingLine .. '"')
+        end
+        pendingLine = nil
+        if InCombatLockdown() then
+            f.hideAfterCombat = true
+        else
+            f:Hide()
+        end
+    end)
+    sayBtn:SetPoint("BOTTOMLEFT", 10, 8)
+    f.sayBtn = sayBtn
+
+    -- 2. "Reroll" button
+    local rerollBtn = mkBtn("Reroll", 86, function()
+        if InCombatLockdown() then return end
+        local newLine
+        if pendingMode == "food" then
+            newLine = ns.GenerateFoodLine()
+        elseif pendingMode == "eat" or pendingMode == "drink" then
+            newLine = ns.GenerateEatDrinkLine(pendingMode)
+        elseif pendingMode == "polymorph" then
+            newLine = ns.GeneratePolymorphLine()
+        elseif pendingMode == "skillup" then
+            local _, st = ns.EnsureDB()
+            newLine = ns.GenerateSkillUpLine(st.lastSkillName, st.lastSkillRank)
+        elseif pendingMode == "arbitrary" then
+            newLine = ns.GenerateArbitraryLine()
+        else
+            newLine = ns.GenerateCampfireLine()
+        end
+        pendingLine = newLine
+        f.text:SetText('"' .. newLine .. '"')
+        updateToastButtons(f, newLine)
+    end)
+    rerollBtn:SetPoint("LEFT", sayBtn, "RIGHT", 8, 0)
+
+    local dismissBtn = mkBtn("Dismiss", 76, function()
+        pendingLine = nil
+        if InCombatLockdown() then
+            f.hideAfterCombat = true
+        else
+            f:Hide()
+        end
+    end)
+    dismissBtn:SetPoint("BOTTOMRIGHT", -10, 8)
+
+    f:Hide()
+    toastFrame = f
+    return f
+end
+
+local function showToast(line, mode)
+    if InCombatLockdown() then return end
+    local f = ensureToastFrame()
+    pendingLine = line
+    pendingMode = mode or "campfire"
+
+    local label = (TRIGGER_LABELS[pendingMode] or "Campfire"):upper()
+    f.header:SetText("QUIPPER  //  " .. label .. " QUIP")
+    f.text:SetText('"' .. line .. '"')
+    f.hideAfterCombat = false
+    updateToastButtons(f, line)
+    f:Show()
+
+    if toastHideTimer then
+        toastHideTimer:Cancel()
+    end
+    local db = ns.EnsureDB()
+    local hideSec = (db.settings and db.settings.toastDuration) or 25
+    toastHideTimer = C_Timer.NewTimer(hideSec, function()
+        if f:IsShown() then
+            if InCombatLockdown() then
+                f.hideAfterCombat = true
+            else
+                f:Hide()
+            end
+        end
+    end)
+end
+
+ns.ShowToast = showToast
+
+-- Always prompts via the compact click-to-say toast on automatic triggers (never auto-fires /say).
+function ns.SpeakLine(line, fromHardwareEvent, mode)
+    if not line or line == "" then return end
+    local db = ns.EnsureDB()
+    local ch = (db.settings and db.settings.channel) or "SAY"
+
+    if fromHardwareEvent and not InCombatLockdown() then
+        if ch == "SELF" then
+            ns.Print('"' .. line .. '"')
+            return
+        end
+        if ch == "PARTY" and (not IsInGroup or not IsInGroup()) then
+            ns.Print('"' .. line .. '"')
+            return
+        end
+        -- For manual slash commands on SAY, open the toast so 1 click uses Blizzard's native /s macro
+        if ch == "SAY" or ch == "EMOTE" then
+            showToast(line, mode or "campfire")
+            return
+        end
+        if SendChat then
+            SendChat(sanitizeChatLine(line), ch)
+            return
+        end
+    end
+
+    showToast(line, mode or "campfire")
+end
+
+-- Shared 60-second global internal cooldown across all automatic triggers.
+-- If the cooldown isn't ready, returns false and skips silently.
+local function tryConsumeGlobalCooldown()
+    local db = ns.EnsureDB()
+    if not db.settings.enabled then return false end
+    local cd = (db.settings and db.settings.globalCooldown) or 60
+    local now = time()
+    if now - lastAutoQuipAt < cd then
+        return false
+    end
+    lastAutoQuipAt = now
+    return true
+end
+
+local pendingAfterCombatSkill = nil
+
+-- Cleanly hide any expired toast once combat ends, and fire any queued combat skill-up milestone (Weapons/Defense)
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if toastFrame and toastFrame.hideAfterCombat and not InCombatLockdown() then
+        toastFrame.hideAfterCombat = false
+        toastFrame:Hide()
+    end
+    if pendingAfterCombatSkill and not InCombatLockdown() then
+        local sk = pendingAfterCombatSkill
+        pendingAfterCombatSkill = nil
+        if tryConsumeGlobalCooldown() then
+            local line = ns.GenerateSkillUpLine(sk.name, sk.rank)
+            ns.SpeakLine(line, false, "skillup")
+        end
+    end
+end)
+
+function ns.SpeakPendingOrNew()
+    if pendingLine then
+        local l = pendingLine
+        pendingLine = nil
+        if toastFrame then
+            if InCombatLockdown() then
+                toastFrame.hideAfterCombat = true
+            else
+                toastFrame:Hide()
+            end
+        end
+        ns.SpeakLine(l, true)
+    else
+        local line = ns.GenerateCampfireLine()
+        ns.SpeakLine(line, true)
+    end
+end
+
+local lastCampfireCountAt = 0
+local lastWellFedCountAt = 0
+local lastMealCountAt = 0
+local lastDrinkCountAt = 0
+
+local function isTriggerEnabled(key)
+    local db = ns.EnsureDB()
+    if not db.settings.enabled then return false end
+    if db.settings.triggers and db.settings.triggers[key] == false then return false end
+    return true
+end
+
+local function onCampfireRestTriggered()
+    local now = time()
+    local _, stats = ns.EnsureDB()
+    if now - lastCampfireCountAt >= 10 then
+        lastCampfireCountAt = now
+        stats.campfiresRested = (stats.campfiresRested or 0) + 1
+    end
+    if not isTriggerEnabled("campfire") then return end
+    if not tryConsumeGlobalCooldown() then return end
+
+    local line = ns.GenerateCampfireLine()
+    ns.SpeakLine(line, false, "campfire")
+end
+
+local function onWellFedTriggered(auraName)
+    if ns.RefreshBagConsumablesNow then ns.RefreshBagConsumablesNow() end
+    local now = time()
+    local _, stats = ns.EnsureDB()
+    if now - lastWellFedCountAt >= 10 then
+        lastWellFedCountAt = now
+        stats.wellFedCount = (stats.wellFedCount or 0) + 1
+    end
+    if not isTriggerEnabled("food") then return end
+    if not tryConsumeGlobalCooldown() then return end
+
+    local line = ns.GenerateFoodLine()
+    ns.SpeakLine(line, false, "food")
+end
+
+local function onEatDrinkTriggered(kind)
+    if ns.RefreshBagConsumablesNow then ns.RefreshBagConsumablesNow() end
+    local now = time()
+    local _, stats = ns.EnsureDB()
+    if kind == "drink" then
+        if now - lastDrinkCountAt >= 5 then
+            lastDrinkCountAt = now
+            stats.drinksDrunk = (stats.drinksDrunk or 0) + 1
+        end
+    else
+        if now - lastMealCountAt >= 5 then
+            lastMealCountAt = now
+            stats.mealsEaten = (stats.mealsEaten or 0) + 1
+        end
+    end
+    if not isTriggerEnabled("eatdrink") then return end
+    if not tryConsumeGlobalCooldown() then return end
+
+    local line = ns.GenerateEatDrinkLine(kind)
+    ns.SpeakLine(line, false, kind)
+end
+
+local function onPolymorphTriggered()
+    if not isTriggerEnabled("polymorph") then return end
+    if InCombatLockdown() then return end
+    if not tryConsumeGlobalCooldown() then return end
+
+    local line = ns.GeneratePolymorphLine()
+    ns.SpeakLine(line, false, "polymorph")
+end
+
+local function onSkillUpTriggered(skillName, skillRank)
+    local _, stats = ns.EnsureDB()
+    stats.skillUps = (stats.skillUps or 0) + 1
+    stats.lastSkillName = skillName
+    stats.lastSkillRank = skillRank
+    stats.skills = stats.skills or {}
+    stats.skills[skillName] = skillRank
+
+    if not isTriggerEnabled("skillup") then return end
+    -- Trigger according to per-skill cadence (1 for gathering/fishing/lockpicking, 5 for weapons/defense,
+    -- 10 for cooking/first aid, 20 for batch crafting) plus all major milestones
+    if not ns.IsSkillTriggerRank(skillName, skillRank) then return end
+    if InCombatLockdown() then
+        -- Queue combat skill-ups (e.g. Swords/Defense hitting 200 or 300) until combat ends so no taint occurs
+        pendingAfterCombatSkill = { name = skillName, rank = skillRank }
+        return
+    end
+    if not tryConsumeGlobalCooldown() then return end
+
+    local line = ns.GenerateSkillUpLine(skillName, skillRank)
+    ns.SpeakLine(line, false, "skillup")
+end
+
+-- Skill-up chat trigger (CHAT_MSG_SKILL: "Your skill in <Skill> has increased to <Rank>.")
+ns.RegisterEvent("CHAT_MSG_SKILL", function(_, msg)
+    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+    local skillName, rankStr = msg:match("Your skill in (.+) has increased to (%d+)")
+    if skillName and rankStr then
+        local rank = tonumber(rankStr)
+        if rank then
+            onSkillUpTriggered(skillName, rank)
+        end
+    end
+end)
+
+-- Polymorph cast trigger
+ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    local id = ns.SafeNum(spellID, 0)
+    if id <= 0 then return end
+    local sName = ""
+    if C_Spell and C_Spell.GetSpellName then
+        sName = ns.SafeStr(C_Spell.GetSpellName(id), "")
+    elseif GetSpellInfo then
+        sName = ns.SafeStr(GetSpellInfo(id), "")
+    end
+    if sName ~= "" and sName:lower():find("polymorph", 1, true) then
+        onPolymorphTriggered()
+    end
+end)
+
+-- Aura watcher for Cozy Fire / Campfire / Well Fed / Eating / Drinking
+ns.RegisterEvent("UNIT_AURA", function(_, unit)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    if UnitAffectingCombat and UnitAffectingCombat("player") then return end
+
+    local hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName = scanPlayerAuras()
+
+    if hasCampfire and not wasAtCampfire then
+        onCampfireRestTriggered()
+    end
+    wasAtCampfire = hasCampfire
+
+    if hasWellFed and not wasWellFed then
+        onWellFedTriggered(wellFedName)
+    elseif hasDrinking and not wasDrinking then
+        onEatDrinkTriggered("drink")
+    elseif hasEating and not wasEating then
+        onEatDrinkTriggered("eat")
+    end
+    wasWellFed = hasWellFed
+    wasEating = hasEating
+    wasDrinking = hasDrinking
+end)
+
+-- Catch WoW Forever campfire/tent resting outside capital cities (even if buff name varies)
+ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
+    local resting = IsResting and (IsResting() and true or false) or false
+    if resting and not wasResting then
+        local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+        local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+        -- Trigger if resting outdoors / away from major city hubs (i.e. Forever campfire/tent!)
+        local inCity = CAPITAL_CITIES[zone] or subzone:lower():find("inn") or subzone:lower():find("tavern")
+        if not inCity then
+            onCampfireRestTriggered()
+        end
+    end
+    wasResting = resting
+end)
+
+-- =========================================================================
+-- WOW-STYLE OPTIONS PANEL (`/quipper` + Blizzard Options -> AddOns -> Quipper)
+-- =========================================================================
+
+local optionsFrame = nil
+local STEP_CYCLE = { 1, 5, 10, 20, 0 }
+
+local function stepLabel(v)
+    if v == 0 then return "Milestones only" end
+    if v == 1 then return "Every skill-up" end
+    return "Every " .. tostring(v) .. " + milestones"
+end
+
+local function nextStep(cur)
+    for i = 1, #STEP_CYCLE do
+        if STEP_CYCLE[i] == cur then
+            return STEP_CYCLE[(i % #STEP_CYCLE) + 1]
+        end
+    end
+    return 20
+end
+
+local function buildOptionsContents(parent, isStandalone)
+    local y = isStandalone and -38 or -16
+    local leftX = 18
+
+    local title = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", leftX, y)
+    title:SetText("Quipper Settings")
+    y = y - 22
+
+    local subtitle = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    subtitle:SetPoint("TOPLEFT", leftX, y)
+    subtitle:SetTextColor(0.75, 0.78, 0.84)
+    parent.subtitle = subtitle
+    y = y - 24
+
+    local refreshFns = {}
+
+    local function addCheckbox(label, getFn, setFn, x, yy)
+        local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+        cb:SetPoint("TOPLEFT", x, yy)
+        cb:SetSize(24, 24)
+        local txt = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        txt:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+        txt:SetText(label)
+        cb:SetScript("OnClick", function(self)
+            setFn(self:GetChecked() and true or false)
+        end)
+        refreshFns[#refreshFns + 1] = function()
+            cb:SetChecked(getFn() and true or false)
+        end
+        return cb
+    end
+
+    -- Master toggle
+    addCheckbox("Enable automatic Quipper prompts",
+        function() return ns.EnsureDB().settings.enabled end,
+        function(v) ns.EnsureDB().settings.enabled = v end,
+        leftX, y)
+    y = y - 34
+
+    -- Output Channel selector
+    local chHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    chHeader:SetPoint("TOPLEFT", leftX, y)
+    chHeader:SetText("Output Channel")
+    y = y - 20
+
+    local chButtons = {}
+    local channels = { "SAY", "EMOTE", "PARTY", "SELF" }
+    for i, ch in ipairs(channels) do
+        local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        btn:SetSize(74, 22)
+        btn:SetPoint("TOPLEFT", leftX + (i - 1) * 80, y)
+        btn:SetText(ch)
+        btn:SetScript("OnClick", function()
+            ns.EnsureDB().settings.channel = ch
+            if parent.Refresh then parent.Refresh() end
+        end)
+        chButtons[ch] = btn
+    end
+    refreshFns[#refreshFns + 1] = function()
+        local cur = ns.EnsureDB().settings.channel or "SAY"
+        for ch, btn in pairs(chButtons) do
+            if ch == cur then
+                btn:Disable()
+            else
+                btn:Enable()
+            end
+        end
+    end
+    y = y - 36
+
+    -- Sliders helper (native WoW slider look)
+    local sliderIdx = 0
+    local function addSlider(label, minV, maxV, stepV, unitSuffix, getFn, setFn)
+        sliderIdx = sliderIdx + 1
+        local hdr = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        hdr:SetPoint("TOPLEFT", leftX, y)
+        local valTxt = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        valTxt:SetPoint("LEFT", hdr, "RIGHT", 8, 0)
+        hdr:SetText(label .. ":")
+        y = y - 18
+
+        local sl = CreateFrame("Slider", "QuipperOptSlider" .. (isStandalone and "S" or "B") .. sliderIdx, parent, "OptionsSliderTemplate")
+        sl:SetPoint("TOPLEFT", leftX + 4, y)
+        sl:SetSize(280, 16)
+        sl:SetMinMaxValues(minV, maxV)
+        sl:SetValueStep(stepV)
+        sl:SetObeyStepOnDrag(true)
+        if sl.Low then sl.Low:SetText(tostring(minV) .. unitSuffix) end
+        if sl.High then sl.High:SetText(tostring(maxV) .. unitSuffix) end
+        if sl.Text then sl.Text:SetText("") end
+        sl:SetScript("OnValueChanged", function(_, v)
+            v = math.floor(v / stepV + 0.5) * stepV
+            setFn(v)
+            valTxt:SetText(tostring(v) .. unitSuffix)
+        end)
+        refreshFns[#refreshFns + 1] = function()
+            local v = getFn()
+            sl:SetValue(v)
+            valTxt:SetText(tostring(v) .. unitSuffix)
+        end
+        y = y - 34
+    end
+
+    addSlider("Global Internal Cooldown", 5, 300, 5, "s",
+        function() return ns.EnsureDB().settings.globalCooldown or 60 end,
+        function(v) ns.EnsureDB().settings.globalCooldown = v end)
+
+    addSlider("Toast Auto-Dismiss Time", 5, 60, 5, "s",
+        function() return ns.EnsureDB().settings.toastDuration or 25 end,
+        function(v) ns.EnsureDB().settings.toastDuration = v end)
+
+    -- Triggers section (two columns)
+    local trigHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    trigHeader:SetPoint("TOPLEFT", leftX, y)
+    trigHeader:SetText("Active Triggers")
+    y = y - 20
+
+    local trigDefs = {
+        { key = "campfire",  label = "Campfire Resting",        col = 0, row = 0 },
+        { key = "food",      label = "Well-Fed (+5% XP) Feast", col = 1, row = 0 },
+        { key = "eatdrink",  label = "Eat / Drink Anything",    col = 0, row = 1 },
+        { key = "polymorph", label = "Polymorph Casts",         col = 1, row = 1 },
+        { key = "skillup",   label = "Skill-Ups & Milestones",  col = 0, row = 2 },
+    }
+    for _, td in ipairs(trigDefs) do
+        addCheckbox(td.label,
+            function()
+                local t = ns.EnsureDB().settings.triggers
+                return t[td.key] ~= false
+            end,
+            function(v)
+                ns.EnsureDB().settings.triggers[td.key] = v
+            end,
+            leftX + td.col * 210, y - td.row * 24)
+    end
+    y = y - 82
+
+    -- Skill-up Cadence section
+    local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    cadHeader:SetPoint("TOPLEFT", leftX, y)
+    cadHeader:SetText("Skill-Up Quip Frequency (click to cycle)")
+    y = y - 22
+
+    local cadDefs = {
+        { key = "gathering", label = "Herb / Mine / Skin / Fish / Lock" },
+        { key = "combat",    label = "Weapons & Defense" },
+        { key = "secondary", label = "Cooking & First Aid" },
+        { key = "crafting",  label = "Batch Crafting Professions" },
+    }
+    for _, cd in ipairs(cadDefs) do
+        local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        lbl:SetPoint("TOPLEFT", leftX, y - 4)
+        lbl:SetText(cd.label)
+
+        local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        btn:SetSize(150, 20)
+        btn:SetPoint("TOPLEFT", leftX + 215, y)
+        btn:SetScript("OnClick", function()
+            local steps = ns.EnsureDB().settings.skillSteps
+            steps[cd.key] = nextStep(steps[cd.key] or 20)
+            if parent.Refresh then parent.Refresh() end
+        end)
+        refreshFns[#refreshFns + 1] = function()
+            local steps = ns.EnsureDB().settings.skillSteps
+            btn:SetText(stepLabel(steps[cd.key] ~= nil and steps[cd.key] or 20))
+        end
+        y = y - 24
+    end
+    y = y - 10
+
+    -- Action buttons row
+    local testBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    testBtn:SetSize(130, 24)
+    testBtn:SetPoint("TOPLEFT", leftX, y)
+    testBtn:SetText("Test Random Quip")
+    testBtn:SetScript("OnClick", function()
+        local line = ns.GenerateArbitraryLine()
+        showToast(line, "arbitrary")
+    end)
+
+    local statsBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    statsBtn:SetSize(120, 24)
+    statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 8, 0)
+    statsBtn:SetText("Print Stats")
+    statsBtn:SetScript("OnClick", function()
+        ns.PrintCareerSummary()
+    end)
+
+    local resetBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    resetBtn:SetSize(120, 24)
+    resetBtn:SetPoint("LEFT", statsBtn, "RIGHT", 8, 0)
+    resetBtn:SetText("Reset Stats")
+    resetBtn:SetScript("OnClick", function()
+        local db = ns.EnsureDB()
+        db.chars[ns.GetCharKey()] = ns.NewCareerRecord()
+        ns.Print("Career stats reset to 0 for this character.")
+    end)
+
+    parent.Refresh = function()
+        if parent.subtitle then
+            parent.subtitle:SetText(string.format("%d unique quips loaded  |  Use /quip for a random quip anytime", ns.CountTotalLines()))
+        end
+        for i = 1, #refreshFns do
+            refreshFns[i]()
+        end
+    end
+end
+
+local function ensureOptionsFrame()
+    if optionsFrame then return optionsFrame end
+
+    local f = CreateFrame("Frame", "QuipperOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(440, 490)
+    f:SetPoint("CENTER")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("HIGH")
+    if f.TitleText then
+        f.TitleText:SetText("Quipper Options")
+    end
+    table.insert(UISpecialFrames, "QuipperOptionsFrame")
+
+    buildOptionsContents(f, true)
+    f:SetScript("OnShow", function(self)
+        if self.Refresh then self.Refresh() end
+    end)
+    f:Hide()
+    optionsFrame = f
+    return f
+end
+
+function ns.ToggleOptionsPanel()
+    local f = ensureOptionsFrame()
+    if f:IsShown() then
+        f:Hide()
+    else
+        f:Show()
+    end
+end
+
+-- Register native Blizzard Options -> AddOns -> Quipper panel too!
+local function registerBlizzardOptions()
+    if not Settings or not Settings.RegisterCanvasLayoutCategory then return end
+    local panel = CreateFrame("Frame", "QuipperBlizzOptionsPanel")
+    buildOptionsContents(panel, false)
+    panel:SetScript("OnShow", function(self)
+        if self.Refresh then self.Refresh() end
+    end)
+    local category = Settings.RegisterCanvasLayoutCategory(panel, "Quipper")
+    Settings.RegisterAddOnCategory(category)
+    ns.SettingsCategoryID = category:GetID()
+end
+
+-- Startup status
+ns.RegisterEvent("PLAYER_LOGIN", function()
+    wasAtCampfire, wasWellFed, wasEating, wasDrinking = scanPlayerAuras()
+    wasResting = IsResting and (IsResting() and true or false) or false
+    pcall(registerBlizzardOptions)
+    C_Timer.After(2.0, function()
+        ns.Print(string.format("Loaded with |cffffffff%d|r quips! Type |cffffffff/quip|r for a random quip or |cffffffff/quipper|r for options.", ns.CountTotalLines()))
+    end)
+end)

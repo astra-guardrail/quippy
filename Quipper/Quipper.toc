@@ -1,0 +1,22 @@
+## Interface: 16001
+## Title: Quipper
+## Notes: Campfire, Well-Fed, and snack/drink RP companion — speaks data-driven career stories, race/class/zone/dungeon conversation starters, and feast banter.
+## Author: Quipper
+## Version: 1.0.0
+## SavedVariables: QuipperDB
+
+Core.lua
+WorldMap.lua
+Stats.lua
+Data_Templates.lua
+Data_Starters.lua
+Data_Fireside.lua
+Data_Food.lua
+Data_EatDrink.lua
+Data_Polymorph.lua
+Data_Skills_Crafting1.lua
+Data_Skills_Crafting2.lua
+Data_Skills_Gathering1.lua
+Data_Skills_Gathering2.lua
+Data_Skills_Combat.lua
+Triggers.lua

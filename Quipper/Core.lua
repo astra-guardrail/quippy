@@ -1,0 +1,936 @@
+local ADDON_NAME, ns = ...
+
+-- WoW Forever 16001 Secret Value safety wrapper
+local issecret = issecretvalue or function() return false end
+ns.IsSecret = issecret
+
+function ns.SafeNum(val, fallback)
+    if issecret(val) or type(val) ~= "number" then
+        return fallback or 0
+    end
+    return val
+end
+
+function ns.SafeStr(val, fallback)
+    if issecret(val) or type(val) ~= "string" then
+        return fallback or ""
+    end
+    return val
+end
+
+function ns.Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cffff9933[Quipper]|r " .. tostring(msg))
+end
+
+function ns.FormatNumber(n)
+    n = math.floor(tonumber(n) or 0)
+    local s = tostring(n)
+    local k
+    while true do
+        s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+        if k == 0 then break end
+    end
+    return s
+end
+
+function ns.FormatGold(copper)
+    copper = math.floor(tonumber(copper) or 0)
+    local g = math.floor(copper / 10000)
+    local s = math.floor((copper % 10000) / 100)
+    local c = copper % 100
+    if g > 0 then
+        return string.format("%dg %ds", g, s)
+    elseif s > 0 then
+        return string.format("%ds %dc", s, c)
+    end
+    return string.format("%dc", c)
+end
+
+-- Event dispatcher
+local eventFrame = CreateFrame("Frame", "QuipperEventFrame")
+ns.EventFrame = eventFrame
+local handlers = {}
+
+function ns.RegisterEvent(event, fn)
+    if not handlers[event] then
+        handlers[event] = {}
+        pcall(eventFrame.RegisterEvent, eventFrame, event)
+    end
+    handlers[event][#handlers[event] + 1] = fn
+end
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+    local list = handlers[event]
+    if not list then return end
+    for i = 1, #list do
+        pcall(list[i], event, ...)
+    end
+end)
+
+-- SavedVariables bootstrap
+function ns.GetCharKey()
+    local name = ns.SafeStr(UnitName("player"), "Adventurer")
+    local realm = ns.SafeStr(GetRealmName and GetRealmName(), "Forever")
+    if realm == "" then realm = "Forever" end
+    return realm .. ":" .. name
+end
+
+function ns.EnsureDB()
+    QuipperDB = QuipperDB or {}
+    QuipperDB.settings = QuipperDB.settings or {
+        enabled = true,
+        globalCooldown = 60,       -- global internal cooldown (seconds) across all automatic quips
+        toastDuration = 25,        -- seconds before toast auto-dismisses
+        channel = "SAY",           -- SAY, EMOTE, PARTY, SELF
+        showToast = true,
+        triggers = {
+            campfire = true,
+            food = true,
+            eatdrink = true,
+            polymorph = true,
+            skillup = true,
+        },
+        skillSteps = {
+            gathering = 1,
+            combat = 5,
+            secondary = 10,
+            crafting = 20,
+        },
+    }
+    local s = QuipperDB.settings
+    if not s.globalCooldown then s.globalCooldown = 60 end
+    if not s.toastDuration then s.toastDuration = 25 end
+    if not s.triggers then
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true }
+    end
+    if not s.skillSteps then
+        s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
+    end
+    QuipperDB.chars = QuipperDB.chars or {}
+    local key = ns.GetCharKey()
+    if not QuipperDB.chars[key] then
+        QuipperDB.chars[key] = ns.NewCareerRecord()
+    end
+    return QuipperDB, QuipperDB.chars[key]
+end
+
+-- Anti-repeat ring buffer (remembers last 60 spoken lines this session)
+local recentLines = {}
+local recentOrder = {}
+local MAX_RECENT = 60
+
+local function markRecent(line)
+    if recentLines[line] then return end
+    recentLines[line] = true
+    recentOrder[#recentOrder + 1] = line
+    if #recentOrder > MAX_RECENT then
+        local old = table.remove(recentOrder, 1)
+        recentLines[old] = nil
+    end
+end
+
+function ns.PickRandom(list)
+    if not list or #list == 0 then return nil end
+    -- Try up to 12 times to avoid repeating a recently spoken line
+    for _ = 1, 12 do
+        local candidate = list[math.random(1, #list)]
+        if candidate and not recentLines[candidate] then
+            markRecent(candidate)
+            return candidate
+        end
+    end
+    local fallback = list[math.random(1, #list)]
+    if fallback then markRecent(fallback) end
+    return fallback
+end
+
+-- Render a template string like "I have felled {kills} foes..." using current career stats.
+-- Returns renderedString or nil if any required stat is missing/zero.
+function ns.RenderTemplate(entry, ctx)
+    local text = type(entry) == "table" and entry.t or entry
+    local req = type(entry) == "table" and entry.req or nil
+    local minVal = type(entry) == "table" and entry.min or 1
+
+    if req then
+        if type(req) == "table" then
+            for _, k in ipairs(req) do
+                local v = ctx.raw[k]
+                if v == nil or (type(v) == "number" and v < minVal) or (type(v) == "string" and v == "") then
+                    return nil
+                end
+            end
+        else
+            local v = ctx.raw[req]
+            if v == nil or (type(v) == "number" and v < minVal) or (type(v) == "string" and v == "") then
+                return nil
+            end
+        end
+    end
+
+    -- Class or race filter on template if provided
+    if type(entry) == "table" then
+        if entry.class and entry.class ~= ctx.classFile then return nil end
+        if entry.race and entry.race ~= ctx.raceFile then return nil end
+    end
+
+    local missing = false
+    local rendered = text:gsub("{(%w+)}", function(tok)
+        local val = ctx.tokens[tok]
+        if val == nil or val == "" then
+            missing = true
+            return ""
+        end
+        return tostring(val)
+    end)
+
+    if missing then return nil end
+    return rendered
+end
+
+-- Build eligible pool of data-templated lines for campfire or food
+function ns.PickTemplatedLine(pool, ctx)
+    if not pool or #pool == 0 then return nil end
+    local eligible = {}
+    for i = 1, #pool do
+        local line = ns.RenderTemplate(pool[i], ctx)
+        if line then
+            eligible[#eligible + 1] = line
+        end
+    end
+    return ns.PickRandom(eligible)
+end
+
+-- Build contextual conversation starter pool (30% bucket: race, class, zone, nearest dungeon — ALL end in ?)
+function ns.PickConversationStarter(ctx)
+    local S = ns.Starters
+    if not S then return nil end
+    local pool = {}
+
+    local function appendAll(tbl)
+        if not tbl then return end
+        for i = 1, #tbl do
+            pool[#pool + 1] = tbl[i]
+        end
+    end
+
+    appendAll(S.Race and S.Race[ctx.raceFile])
+    appendAll(S.Class and S.Class[ctx.classFile])
+    appendAll(S.Zone and S.Zone[ctx.zoneKey])
+    if ctx.nearestDungeonKey and S.Dungeon then
+        appendAll(S.Dungeon[ctx.nearestDungeonKey])
+    end
+
+    -- Fallback to universal conversation starters if in an unmapped subzone
+    if #pool < 10 then
+        appendAll(S.General)
+    else
+        -- Lightly mix in general starters too
+        if S.General and math.random() < 0.15 then
+            appendAll(S.General)
+        end
+    end
+
+    return ns.PickRandom(pool)
+end
+
+-- Weighted campfire line picker:
+--   50% Data-oriented career template
+--   30% Race / Class / Zone / Nearest Dungeon conversation starter (ends in ?)
+--   20% General fireside RP / campfire lore / tall tales
+function ns.GenerateCampfireLine(forceCategory)
+    local ctx = ns.BuildSpeechContext()
+    local roll = math.random()
+    local category = forceCategory
+
+    if not category then
+        if roll < 0.50 then
+            category = "data"
+        elseif roll < 0.80 then
+            category = "starter"
+        else
+            category = "fireside"
+        end
+    end
+
+    local line
+    if category == "data" then
+        line = ns.PickTemplatedLine(ns.DataTemplates, ctx)
+    elseif category == "starter" then
+        line = ns.PickConversationStarter(ctx)
+    elseif category == "fireside" then
+        local pool = {}
+        for _, v in ipairs(ns.FiresideLines or {}) do pool[#pool + 1] = v end
+        if ns.FiresideByClass and ns.FiresideByClass[ctx.classFile] then
+            for _, v in ipairs(ns.FiresideByClass[ctx.classFile]) do pool[#pool + 1] = v end
+        end
+        if ns.FiresideByRace and ns.FiresideByRace[ctx.raceFile] then
+            for _, v in ipairs(ns.FiresideByRace[ctx.raceFile]) do pool[#pool + 1] = v end
+        end
+        line = ns.PickTemplatedLine(pool, ctx)
+    end
+
+    -- Graceful fallback across categories if a bucket was empty
+    if not line then
+        line = ns.PickConversationStarter(ctx) or ns.PickRandom(ns.FiresideLines) or "Nothing beats a warm fire after a long road."
+    end
+
+    return line, category
+end
+
+-- Helper: roll a Party Member or Nearby Mob eat/drink template; if unqualified, reroll cleanly
+local function tryRollPartyOrMobEatDrink(kind, ctx)
+    local E = ns.EatDrinkLines
+    if not E then return nil end
+
+    local partyPool = (kind == "drink") and E.PartyDrinkTemplates or E.PartyEatTemplates
+    local mobPool = (kind == "drink") and E.MobDrinkTemplates or E.MobEatTemplates
+
+    -- Roll 50/50 between party template and nearby-mob template, then check qualification;
+    -- if the rolled side isn't qualified, check the other side or return nil to reroll into standard templates.
+    local wantPartyFirst = (math.random() < 0.50)
+    local firstPool = wantPartyFirst and partyPool or mobPool
+    local secondPool = wantPartyFirst and mobPool or partyPool
+
+    local line = ns.PickTemplatedLine(firstPool, ctx)
+    if line then return line end
+    return ns.PickTemplatedLine(secondPool, ctx)
+end
+
+-- Dedicated Food / Well-Fed XP buff line picker:
+--   10% Accurate item-named template (ONLY when we know the exact food item you just ate)
+--   40% Food templated lines (20% of these roll a Party Member or Nearby Mob template, rerolling if unqualified)
+--   25% Food conversation starters (ending in ?)
+--   25% Culinary & XP-feast RP lines (race/class/general)
+function ns.GenerateFoodLine()
+    local ctx = ns.BuildSpeechContext()
+    local F = ns.FoodLines
+    if not F then return "Good food, good company, and a sharper mind for the hunt." end
+
+    -- 10% draw: insert the exact consumed food item name if accurately known
+    if math.random() < 0.10 and F.ItemTemplates then
+        local itemLine = ns.PickTemplatedLine(F.ItemTemplates, ctx)
+        if itemLine then return itemLine, "food_item" end
+    end
+
+    local roll = math.random()
+    local line, cat
+    if roll < 0.44 then
+        cat = "food_data"
+        -- 20% of templated draws roll a nearby-mob or party-member line (rerolls to standard if unqualified)
+        if math.random() < 0.20 then
+            line = tryRollPartyOrMobEatDrink("eat", ctx)
+        end
+        if not line then
+            line = ns.PickTemplatedLine(F.Templates, ctx)
+        end
+    elseif roll < 0.72 then
+        cat = "food_starter"
+        local pool = {}
+        for _, v in ipairs(F.Starters or {}) do pool[#pool + 1] = v end
+        if F.RaceStarters and F.RaceStarters[ctx.raceFile] then
+            for _, v in ipairs(F.RaceStarters[ctx.raceFile]) do pool[#pool + 1] = v end
+        end
+        line = ns.PickRandom(pool)
+    else
+        cat = "food_rp"
+        local pool = {}
+        for _, v in ipairs(F.RP or {}) do pool[#pool + 1] = v end
+        if F.ByClass and F.ByClass[ctx.classFile] then
+            for _, v in ipairs(F.ByClass[ctx.classFile]) do pool[#pool + 1] = v end
+        end
+        if F.ByRace and F.ByRace[ctx.raceFile] then
+            for _, v in ipairs(F.ByRace[ctx.raceFile]) do pool[#pool + 1] = v end
+        end
+        line = ns.PickRandom(pool)
+    end
+
+    if not line then
+        line = ns.PickRandom(F.RP) or ns.PickRandom(F.Starters) or "Nothing fuels an adventurer like a proper meal."
+    end
+    return line, cat
+end
+
+-- General Eating / Drinking anything line picker (from Data_EatDrink.lua)
+--   10% Accurate item-named template inserting the real food/drink name you just consumed
+--   25% Templated lines (20% of these roll a Party Member or Nearby Mob template, rerolling if unqualified)
+--   65% Generic eat/drink lines (never assume a wrong food or drink item)
+-- kind = "eat", "drink", or nil (either)
+function ns.GenerateEatDrinkLine(kind)
+    local ctx = ns.BuildSpeechContext()
+    local E = ns.EatDrinkLines
+    if not E then return "Quick refreshment break—back in a moment!" end
+
+    -- 10% draw: insert exact consumed food or drink item name if accurately known
+    if math.random() < 0.10 then
+        local itemPool = (kind == "drink") and E.DrinkItemTemplates or E.EatItemTemplates
+        if itemPool then
+            local itemLine = ns.PickTemplatedLine(itemPool, ctx)
+            if itemLine then return itemLine, "eatdrink_item" end
+        end
+    end
+
+    -- 25% chance to use a templated line (with 20% of those rolling party-member / nearby-mob context)
+    if math.random() < 0.25 then
+        if math.random() < 0.20 then
+            local ctxLine = tryRollPartyOrMobEatDrink(kind or "eat", ctx)
+            if ctxLine then return ctxLine, "eatdrink_context" end
+        end
+        local tpl = ns.PickTemplatedLine(E.Templates, ctx)
+        if tpl then return tpl, "eatdrink_data" end
+    end
+
+    if kind == "drink" then
+        return ns.PickTemplatedLine(E.Drink, ctx) or ns.PickTemplatedLine(E.Eat, ctx), "drink"
+    elseif kind == "eat" then
+        return ns.PickTemplatedLine(E.Eat, ctx) or ns.PickTemplatedLine(E.Drink, ctx), "eat"
+    end
+
+    local pool = {}
+    for _, v in ipairs(E.Eat or {}) do pool[#pool + 1] = v end
+    for _, v in ipairs(E.Drink or {}) do pool[#pool + 1] = v end
+    return ns.PickTemplatedLine(pool, ctx) or "Taking a quick bite and sip.", "eatdrink"
+end
+
+-- Polymorph quip picker (from Data_Polymorph.lua — 30 lines)
+function ns.GeneratePolymorphLine()
+    local ctx = ns.BuildSpeechContext()
+    local P = ns.PolymorphLines
+    if not P or #P == 0 then return "Sheeping this one—hands off the wool!", "polymorph" end
+    local eligible = {}
+    for i = 1, #P do
+        local rendered = ns.RenderTemplate(P[i], ctx)
+        if rendered then
+            eligible[#eligible + 1] = rendered
+        end
+    end
+    return ns.PickRandom(eligible) or "Sheeping this one—hands off the wool!", "polymorph"
+end
+
+-- Map any WoW Forever skill name to its quip category key
+ns.SkillCategories = {
+    ["alchemy"] = "ALCHEMY",
+    ["blacksmithing"] = "BLACKSMITHING",
+    ["enchanting"] = "ENCHANTING",
+    ["engineering"] = "ENGINEERING",
+    ["leatherworking"] = "LEATHERWORKING",
+    ["tailoring"] = "TAILORING",
+    ["herbalism"] = "HERBALISM",
+    ["mining"] = "MINING",
+    ["skinning"] = "SKINNING",
+    ["cooking"] = "COOKING",
+    ["first aid"] = "FIRSTAID",
+    ["fishing"] = "FISHING",
+    ["lockpicking"] = "LOCKPICKING",
+    ["poisons"] = "LOCKPICKING",
+    ["defense"] = "DEFENSE",
+    ["riding"] = "DEFENSE",
+    ["unarmed"] = "WEAPONS",
+    ["swords"] = "WEAPONS",
+    ["two-handed swords"] = "WEAPONS",
+    ["axes"] = "WEAPONS",
+    ["two-handed axes"] = "WEAPONS",
+    ["maces"] = "WEAPONS",
+    ["two-handed maces"] = "WEAPONS",
+    ["daggers"] = "WEAPONS",
+    ["staves"] = "WEAPONS",
+    ["polearms"] = "WEAPONS",
+    ["bows"] = "RANGED",
+    ["crossbows"] = "RANGED",
+    ["guns"] = "RANGED",
+    ["thrown"] = "RANGED",
+    ["wands"] = "WANDS",
+    ["fist weapons"] = "WEAPONS",
+}
+
+-- Exact Classic / WoW Forever unlock milestones by skill category and rank
+ns.SkillUnlocks = {
+    HERBALISM = {
+        [15]  = "Earthroot",
+        [50]  = "Mageroyal",
+        [70]  = "Briarthorn",
+        [85]  = "Stranglekelp",
+        [100] = "Bruiseweed",
+        [115] = "Wild Steelbloom",
+        [120] = "Grave Moss",
+        [125] = "Kingsblood",
+        [150] = "Liferoot",
+        [160] = "Fadeleaf",
+        [170] = "Goldthorn",
+        [185] = "Khadgar's Whisker",
+        [195] = "Wintersbite",
+        [205] = "Firebloom",
+        [210] = "Purple Lotus",
+        [220] = "Arthas' Tears",
+        [230] = "Sungrass",
+        [235] = "Blindweed",
+        [245] = "Ghost Mushroom",
+        [250] = "Gromsblood",
+        [260] = "Golden Sansam",
+        [270] = "Dreamfoil",
+        [280] = "Mountain Silversage",
+        [285] = "Plaguebloom",
+        [290] = "Icecap",
+        [300] = "Black Lotus",
+    },
+    MINING = {
+        [65]  = "Tin Veins",
+        [75]  = "Silver Veins",
+        [125] = "Iron Deposits",
+        [155] = "Gold Veins",
+        [175] = "Mithril Deposits",
+        [230] = "Truesilver & Dark Iron Deposits",
+        [245] = "Small Thorium Veins",
+        [275] = "Rich Thorium Veins",
+        [300] = "every ore vein in Azeroth",
+    },
+    SKINNING = {
+        [75]  = "level 15 beasts & Medium Leather",
+        [100] = "level 20 beasts & Medium Hides",
+        [150] = "level 30 beasts & Heavy Leather",
+        [200] = "level 40 beasts & Thick Leather",
+        [225] = "level 45 beasts & Rugged Leather",
+        [250] = "level 50 beasts in Felwood and Un'Goro",
+        [275] = "level 55 elites and Devilsaurs",
+        [300] = "level 60 beasts, Devilsaurs, and raid dragons",
+    },
+    FISHING = {
+        [75]  = "Journeyman waters & Oily Blackmouth coasts",
+        [150] = "Expert waters in Stranglethorn and Hillsbrad",
+        [200] = "Feralas, Hinterlands, and Tanaris pools",
+        [225] = "Artisan Fishing & Nat Pagle's challenge",
+        [250] = "Stonescale Eels & Nightfin Snapper",
+        [300] = "Azshara & Bay of Storms without needing a lure",
+    },
+    COOKING = {
+        [50]  = "Smoked Bear Meat & Boiled Clams",
+        [75]  = "Journeyman Cooking & Coyote Steak",
+        [100] = "Goblin Deviled Clams & Crocolisk Steak",
+        [125] = "Curiously Tasty Omelets & Hot Lion Chops",
+        [150] = "Expert Cooking & Tasty Lion Steak",
+        [175] = "Soothing Turtle Bisque & Roast Raptor",
+        [200] = "Spider Sausage & Carrion Surprise",
+        [225] = "Artisan Cooking & Monster Omelets",
+        [250] = "Nightfin Soup & Grilled Squid",
+        [275] = "Runn Tum Tuber Surprise",
+        [285] = "Smoked Desert Dumplings",
+        [300] = "Dirge's Kickin' Chimaerok Chops",
+    },
+    FIRSTAID = {
+        [40]  = "Heavy Linen Bandages",
+        [80]  = "Wool Bandages",
+        [115] = "Heavy Wool Bandages",
+        [150] = "Silk Bandages",
+        [180] = "Heavy Silk Bandages",
+        [210] = "Mageweave Bandages",
+        [240] = "Heavy Mageweave Bandages",
+        [260] = "Runecloth Bandages",
+        [290] = "Heavy Runecloth Bandages",
+    },
+    LOCKPICKING = {
+        [70]  = "Heavy Bronze Lockboxes",
+        [100] = "Ornate Bronze Lockboxes",
+        [125] = "Iron Lockboxes",
+        [150] = "Strong Iron Lockboxes",
+        [175] = "Steel Lockboxes & Scarlet Monastery doors",
+        [200] = "Reinforced Steel Lockboxes",
+        [225] = "Mithril Lockboxes & Blackrock Depths doors",
+        [250] = "Thorium Lockboxes",
+        [280] = "Scholomance doors",
+        [300] = "Eternium Lockboxes and every lock in Azeroth",
+    },
+    ALCHEMY = {
+        [60]  = "Swiftness & Minor Mana Potions",
+        [75]  = "Journeyman Alchemy",
+        [110] = "Healing Potions",
+        [150] = "Expert Alchemy & Free Action Potions",
+        [200] = "Greater Healing & Arcane Elixirs",
+        [225] = "Artisan Alchemy & Transmutations",
+        [250] = "Greater Protection Potions",
+        [275] = "Transmute: Arcanite & Major Potions",
+        [280] = "Elixir of the Mongoose",
+        [300] = "endgame Flasks",
+    },
+    BLACKSMITHING = {
+        [75]  = "Journeyman Blacksmithing & Bronze gear",
+        [150] = "Expert Blacksmithing & Iron/Steel gear",
+        [200] = "Mithril forging & Armorsmith/Weaponsmith paths",
+        [225] = "Artisan Blacksmithing & Thorium plans",
+        [275] = "Imperial Plate & Arcanite blades",
+        [300] = "Lionheart Helm & Sulfuron-tier masterworks",
+    },
+    ENCHANTING = {
+        [75]  = "Journeyman Enchanting",
+        [100] = "Runed Silver Rod",
+        [150] = "Expert Enchanting & Runed Golden Rod",
+        [200] = "Runed Truesilver Rod",
+        [225] = "Artisan Enchanting",
+        [265] = "Fiery Weapon",
+        [290] = "Runed Arcanite Rod",
+        [300] = "Crusader & endgame weapon enchants",
+    },
+    ENGINEERING = {
+        [75]  = "Journeyman Engineering & Coarse Blasting Powder",
+        [150] = "Expert Engineering & Iron Grenades",
+        [200] = "Gnomish/Goblin Specialization & Mithril Gadgets",
+        [225] = "Artisan Engineering & Goblin Sapper Charges",
+        [250] = "Thorium Widgets & Dense Dynamite",
+        [300] = "Arcanite Dragonlings & masterwork gizmos",
+    },
+    LEATHERWORKING = {
+        [75]  = "Journeyman Leatherworking & Medium Leather",
+        [150] = "Expert Leatherworking & Heavy Leather",
+        [200] = "Thick Leather patterns",
+        [225] = "Artisan Leatherworking & Tribal/Elemental/Dragonscale paths",
+        [250] = "Cured Rugged Hides with the Salt Shaker",
+        [300] = "Devilsaur & Corehound endgame gear",
+    },
+    TAILORING = {
+        [75]  = "Journeyman Tailoring & Wool Bags",
+        [150] = "Expert Tailoring & Silk Bags",
+        [200] = "Mageweave Bags",
+        [225] = "Artisan Tailoring & Runecloth",
+        [250] = "Mooncloth & Runecloth Bags",
+        [300] = "Robe of the Archmage & Truefaith Vestments",
+    },
+}
+
+ns.SkillUnlockQuips = {
+    GATHER = {
+        "{skill} {skillRank}! Officially high enough to harvest {skillUnlock} now!",
+        "Just hit {skillRank} {skill}—look out {zone}, I can finally gather {skillUnlock}!",
+        "{skill} reached {skillRank}! {skillUnlock} is officially on the menu!",
+        "Ding {skillRank} {skill}—time to go hunt down some {skillUnlock}!",
+        "Finally hit {skillRank} in {skill}! No more walking sadly past {skillUnlock}!",
+        "{skill} {skillRank} unlocked! Every {skillUnlock} in Azeroth just got a whole lot more interesting.",
+        "Yes! {skill} {skillRank} means I can finally get {skillUnlock}!",
+        "Crossed {skillRank} {skill}—{skillUnlock}, here I come!",
+        "That's {skillRank} in {skill}! My bags are ready for {skillUnlock}!",
+        "Milestone! Hit {skillRank} {skill}, which means {skillUnlock} is mine for the taking!",
+    },
+    CRAFT = {
+        "{skill} {skillRank}! Just unlocked {skillUnlock}!",
+        "Hit {skillRank} in {skill}—officially ready for {skillUnlock}!",
+        "Milestone: {skill} {skillRank}! Time to start making {skillUnlock}!",
+        "Ding {skillRank} {skill}—{skillUnlock} is officially within reach!",
+        "Just crossed {skillRank} {skill}! Bring on {skillUnlock}!",
+        "{skill} {skillRank} achieved—now I can finally tackle {skillUnlock}!",
+        "Yes! {skillRank} in {skill} unlocks {skillUnlock}!",
+        "Reached {skillRank} {skill}—time to head to the trainer and unlock {skillUnlock}!",
+    },
+    LOCK = {
+        "{skill} {skillRank}! Officially skilled enough to crack {skillUnlock} now!",
+        "Hit {skillRank} {skill}—bring me your {skillUnlock}!",
+        "Ding {skillRank} {skill}! {skillUnlock} can't keep me out anymore!",
+        "Crossed {skillRank} in {skill}—{skillUnlock} just popped wide open for business!",
+    },
+}
+
+function ns.GetSkillUnlock(skillName, rank)
+    local cat = ns.ResolveSkillCategory(skillName)
+    local tbl = ns.SkillUnlocks[cat]
+    if not tbl then return nil end
+    return tbl[tonumber(rank) or 0]
+end
+
+ns.SkillMilestones = {
+    [50] = true,
+    [75] = true,
+    [100] = true,
+    [150] = true,
+    [200] = true,
+    [225] = true,
+    [250] = true,
+    [275] = true,
+    [300] = true,
+}
+
+-- Per-category skill-up trigger step (still gated by the 60s global cooldown & always fires on major milestones):
+--   1  : Slow world/gathering skills (Herbalism, Mining, Skinning, Fishing, Lockpicking)
+--   5  : Combat skills capped at 5/level (Weapons, Defense) -> ~once per level once caught up
+--   10 : Gradual camp/secondary crafts (Cooking, First Aid)
+--   20 : Batch crafting professions (Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring)
+ns.SkillTriggerStep = {
+    HERBALISM      = 1,
+    MINING         = 1,
+    SKINNING       = 1,
+    FISHING        = 1,
+    LOCKPICKING    = 1,
+    WEAPONS        = 5,
+    RANGED         = 5,
+    WANDS          = 5,
+    DEFENSE        = 5,
+    COOKING        = 10,
+    FIRSTAID       = 10,
+    ALCHEMY        = 20,
+    BLACKSMITHING  = 20,
+    ENCHANTING     = 20,
+    ENGINEERING    = 20,
+    LEATHERWORKING = 20,
+    TAILORING      = 20,
+}
+
+function ns.ResolveSkillCategory(skillName)
+    local low = (skillName or ""):lower()
+    if ns.SkillCategories[low] then
+        return ns.SkillCategories[low]
+    end
+    if low:find("wand") then
+        return "WANDS"
+    end
+    if low:find("bow") or low:find("gun") or low:find("thrown") then
+        return "RANGED"
+    end
+    if low:find("sword") or low:find("axe") or low:find("mace") or low:find("dagger")
+        or low:find("staff") or low:find("stave") or low:find("polearm") or low:find("fist") or low:find("unarmed") then
+        return "WEAPONS"
+    end
+    return "DEFENSE"
+end
+
+-- Map each skill category to its configurable cadence group
+ns.SkillCadenceGroup = {
+    HERBALISM      = "gathering",
+    MINING         = "gathering",
+    SKINNING       = "gathering",
+    FISHING        = "gathering",
+    LOCKPICKING    = "gathering",
+    WEAPONS        = "combat",
+    RANGED         = "combat",
+    WANDS          = "combat",
+    DEFENSE        = "combat",
+    COOKING        = "secondary",
+    FIRSTAID       = "secondary",
+    ALCHEMY        = "crafting",
+    BLACKSMITHING  = "crafting",
+    ENCHANTING     = "crafting",
+    ENGINEERING    = "crafting",
+    LEATHERWORKING = "crafting",
+    TAILORING      = "crafting",
+}
+
+function ns.IsSkillTriggerRank(skillName, rank)
+    rank = tonumber(rank) or 0
+    if rank <= 0 then return false end
+    if ns.GetSkillUnlock(skillName, rank) ~= nil then return true end
+    if ns.SkillMilestones[rank] == true then return true end
+    local cat = ns.ResolveSkillCategory(skillName)
+    local db = ns.EnsureDB()
+    local grp = ns.SkillCadenceGroup[cat] or "crafting"
+    local step = (db.settings.skillSteps and db.settings.skillSteps[grp]) or ns.SkillTriggerStep[cat] or 20
+    if step <= 0 then return false end -- 0 = Milestones Only
+    return (rank % step == 0)
+end
+
+-- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
+function ns.GenerateArbitraryLine()
+    local ctx = ns.BuildSpeechContext()
+    local choices = {
+        function() return ns.GenerateCampfireLine("data") end,
+        function() return ns.GenerateCampfireLine("starter") end,
+        function() return ns.GenerateCampfireLine("fireside") end,
+        function() return ns.GenerateFoodLine() end,
+        function() return ns.GenerateEatDrinkLine("eat") end,
+        function() return ns.GenerateEatDrinkLine("drink") end,
+    }
+    if ctx.classFile == "MAGE" then
+        choices[#choices + 1] = function() return ns.GeneratePolymorphLine() end
+    end
+    local _, stats = ns.EnsureDB()
+    if stats.lastSkillName and stats.lastSkillName ~= "" and (stats.lastSkillRank or 0) > 0 then
+        choices[#choices + 1] = function() return ns.GenerateSkillUpLine(stats.lastSkillName, stats.lastSkillRank) end
+    end
+    local fn = choices[math.random(1, #choices)]
+    local line = fn()
+    return line, "arbitrary"
+end
+
+-- Skill-up quip picker (supports exact unlock callouts + 100 quips per skill category + 100 grand milestones)
+function ns.GenerateSkillUpLine(skillName, skillRank)
+    local ctx = ns.BuildSpeechContext()
+    if skillName and skillName ~= "" then
+        ctx.raw.skill = skillName
+        ctx.tokens.skill = skillName
+    end
+    if skillRank and tonumber(skillRank) then
+        ctx.raw.skillRank = tonumber(skillRank)
+        ctx.tokens.skillRank = tostring(tonumber(skillRank))
+    end
+
+    local cat = ns.ResolveSkillCategory(ctx.tokens.skill)
+    local rank = tonumber(ctx.raw.skillRank) or 0
+    local unlock = ns.GetSkillUnlock(ctx.tokens.skill, rank)
+
+    -- If this exact rank unlocks a specific herb, ore, recipe, lockbox, or tier (e.g. 70 Herbalism -> Briarthorn),
+    -- explicitly celebrate what we can now get!
+    if unlock and unlock ~= "" then
+        ctx.raw.skillUnlock = unlock
+        ctx.tokens.skillUnlock = unlock
+        local uPool
+        if cat == "LOCKPICKING" then
+            uPool = ns.SkillUnlockQuips.LOCK
+        elseif cat == "HERBALISM" or cat == "MINING" or cat == "SKINNING" or cat == "FISHING" then
+            uPool = ns.SkillUnlockQuips.GATHER
+        else
+            uPool = ns.SkillUnlockQuips.CRAFT
+        end
+        local uLine = ns.PickTemplatedLine(uPool, ctx)
+        if uLine then return uLine, "skillup" end
+    end
+
+    local isMilestone = ns.SkillMilestones[rank] == true
+    local S = ns.SkillQuips or {}
+
+    -- On major milestones (50, 75, 100, 150, 200, 225, 250, 275, 300), blend grand milestone quips (50%)
+    if isMilestone and S.MILESTONES and math.random() < 0.50 then
+        local mLine = ns.PickTemplatedLine(S.MILESTONES, ctx)
+        if mLine then return mLine, "skillup" end
+    end
+
+    local pool = S[cat] or S.DEFENSE or S.MILESTONES
+    local line = ns.PickTemplatedLine(pool, ctx)
+    if not line and S.MILESTONES then
+        line = ns.PickTemplatedLine(S.MILESTONES, ctx)
+    end
+    return line or string.format("%s reached %s—practice really does pay off!", ctx.tokens.skill, ctx.tokens.skillRank), "skillup"
+end
+
+-- Count all loaded speech lines across every module
+function ns.CountTotalLines()
+    local total = 0
+    local function countTbl(t)
+        if not t then return 0 end
+        local n = 0
+        for _, v in pairs(t) do
+            if type(v) == "table" and not v.t then
+                n = n + countTbl(v)
+            else
+                n = n + 1
+            end
+        end
+        return n
+    end
+    total = total + #(ns.DataTemplates or {})
+    total = total + countTbl(ns.Starters)
+    total = total + #(ns.FiresideLines or {})
+    total = total + countTbl(ns.FiresideByClass)
+    total = total + countTbl(ns.FiresideByRace)
+    total = total + countTbl(ns.FoodLines)
+    total = total + countTbl(ns.EatDrinkLines)
+    total = total + #(ns.PolymorphLines or {})
+    total = total + countTbl(ns.SkillQuips)
+    total = total + countTbl(ns.SkillUnlockQuips)
+    return total
+end
+
+-- Slash command `/quipper`: opens the WoW-style Quipper Options panel
+SLASH_QUIPPER1 = "/quipper"
+SlashCmdList["QUIPPER"] = function(msg)
+    msg = (msg or ""):gsub("^%s*(.-)%s*$", "%1")
+    if msg == "" or msg:lower() == "options" or msg:lower() == "config" then
+        if ns.ToggleOptionsPanel then
+            ns.ToggleOptionsPanel()
+        end
+        return
+    end
+    -- Forward any subcommand (e.g. /quipper stats) to /quip handler
+    if SlashCmdList["QUIP"] then
+        SlashCmdList["QUIP"](msg)
+    end
+end
+
+-- Slash command `/quip`: plain `/quip` generates an arbitrary quip; subcommands target specific pools
+SLASH_QUIP1 = "/quip"
+SlashCmdList["QUIP"] = function(msg)
+    msg = (msg or ""):gsub("^%s*(.-)%s*$", "%1")
+    local cmd, arg = msg:match("^(%S+)%s*(.*)$")
+    cmd = cmd and cmd:lower() or ""
+
+    local db = ns.EnsureDB()
+
+    if cmd == "" or cmd == "random" or cmd == "any" then
+        local line = ns.GenerateArbitraryLine()
+        ns.SpeakLine(line, true, "arbitrary")
+    elseif cmd == "options" or cmd == "config" or cmd == "settings" then
+        if ns.ToggleOptionsPanel then ns.ToggleOptionsPanel() end
+    elseif cmd == "campfire" or cmd == "fire" then
+        local line = ns.GenerateCampfireLine()
+        ns.SpeakLine(line, true, "campfire")
+    elseif cmd == "data" then
+        local line = ns.GenerateCampfireLine("data")
+        ns.SpeakLine(line, true, "campfire")
+    elseif cmd == "starter" or cmd == "ask" then
+        local line = ns.GenerateCampfireLine("starter")
+        ns.SpeakLine(line, true, "campfire")
+    elseif cmd == "rp" then
+        local line = ns.GenerateCampfireLine("fireside")
+        ns.SpeakLine(line, true, "campfire")
+    elseif cmd == "food" or cmd == "wellfed" then
+        local line = ns.GenerateFoodLine()
+        ns.SpeakLine(line, true, "food")
+    elseif cmd == "eat" or cmd == "snack" then
+        local line = ns.GenerateEatDrinkLine("eat")
+        ns.SpeakLine(line, true, "eat")
+    elseif cmd == "drink" then
+        local line = ns.GenerateEatDrinkLine("drink")
+        ns.SpeakLine(line, true, "drink")
+    elseif cmd == "poly" or cmd == "sheep" or cmd == "polymorph" then
+        local line = ns.GeneratePolymorphLine()
+        ns.SpeakLine(line, true, "polymorph")
+    elseif cmd == "skill" or cmd == "skillup" then
+        local sName, sRank = (arg or ""):match("^(.-)%s+(%d+)$")
+        if not sName or sName == "" then
+            sName = (arg and arg ~= "") and arg or "Cooking"
+            sRank = 300
+        end
+        local line = ns.GenerateSkillUpLine(sName, tonumber(sRank) or 100)
+        ns.SpeakLine(line, true, "skillup")
+    elseif cmd == "toast" or cmd == "show" then
+        local line = ns.GenerateArbitraryLine()
+        if ns.ShowToast then ns.ShowToast(line, "arbitrary") end
+    elseif cmd == "stats" or cmd == "career" then
+        ns.PrintCareerSummary()
+    elseif cmd == "resetstats" then
+        local key = ns.GetCharKey()
+        db.chars[key] = ns.NewCareerRecord()
+        ns.Print("Career stats reset to 0 for this character.")
+    elseif cmd == "count" then
+        ns.Print("Total speech lines packed in addon: |cffffffff" .. ns.CountTotalLines() .. "|r")
+    elseif cmd == "toggle" then
+        db.settings.enabled = not db.settings.enabled
+        ns.Print("Quipper triggers " .. (db.settings.enabled and "|cff10b981ENABLED|r" or "|cffef4444DISABLED|r"))
+    elseif cmd == "channel" then
+        local ch = (arg or ""):upper()
+        if ch == "SAY" or ch == "PARTY" or ch == "EMOTE" or ch == "SELF" then
+            db.settings.channel = ch
+            ns.Print("Output channel set to: |cffffffff" .. ch .. "|r")
+        else
+            ns.Print("Valid channels: SAY, PARTY, EMOTE, SELF")
+        end
+    elseif cmd == "cooldown" then
+        local sec = tonumber(arg)
+        if sec and sec >= 5 then
+            db.settings.globalCooldown = math.floor(sec)
+            ns.Print("Global internal cooldown set to " .. math.floor(sec) .. "s")
+        else
+            ns.Print("Current global cooldown: " .. tostring(db.settings.globalCooldown or 60) .. "s (Usage: /quip cooldown <seconds>)")
+        end
+    else
+        ns.Print("Commands:")
+        ns.Print("  /quip               - Generate an arbitrary quip from any pool")
+        ns.Print("  /quipper            - Open the Quipper Options panel")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|skill <name> <rank>")
+        ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
+    end
+end
+
+-- Keybind header strings
+BINDING_HEADER_QUIPPER = "Quipper"
+_G["BINDING_NAME_CLICK QuipperSayBtn:LeftButton"] = "Say Pending Quip (/say)"
+BINDING_NAME_QUIPPER_TOAST = "Pop a New Quipper Toast"
+
+function Quipper_ToastBinding()
+    local line = ns.GenerateCampfireLine()
+    if ns.ShowToast then
+        ns.ShowToast(line, "campfire")
+    end
+end

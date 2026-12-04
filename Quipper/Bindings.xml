@@ -1,0 +1,6 @@
+<Bindings>
+    <Binding name="CLICK QuipperSayBtn:LeftButton" header="QUIPPER" category="ADDONS" />
+    <Binding name="QUIPPER_TOAST" category="ADDONS">
+        Quipper_ToastBinding()
+    </Binding>
+</Bindings>
