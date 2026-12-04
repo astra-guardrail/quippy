@@ -150,6 +150,7 @@ end
 
 local TRIGGER_LABELS = {
     arbitrary   = "Random",
+    custom      = "Custom Quips",
     campfire    = "Campfire",
     starter     = "Question (?)",
     data        = "Career Story",
@@ -171,6 +172,7 @@ local TRIGGER_LABELS = {
 
 local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
+    { key = "custom",      label = "Custom Quips" },
     { key = "travel",      label = "On the Road" },
     { key = "flight",      label = "In Flight" },
     { key = "transport",   label = "Docks / Transport" },
@@ -226,6 +228,9 @@ local function generateLineForMode(mode)
         return ns.GenerateCampfireLine("fireside")
     elseif mode == "arbitrary" then
         return ns.GenerateArbitraryLine()
+    elseif mode == "custom" then
+        local cLine = ns.GenerateCustomQuipLine and ns.GenerateCustomQuipLine()
+        return cLine or "No custom quips saved yet—type /quip custom to create your own!"
     end
     return ns.GenerateCampfireLine()
 end
@@ -1863,6 +1868,35 @@ local function buildOptionsContents(parent, isStandalone)
     refreshFns[#refreshFns + 1] = function()
         attBtn:SetText("Attitude: " .. ns.GetAttitudeDisplayLabel())
     end
+    y = y - 30
+
+    -- Default /quip output selector + Customize Quips button
+    local defModeBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    defModeBtn:SetSize(222, 24)
+    defModeBtn:SetPoint("TOPLEFT", leftX, y)
+    defModeBtn:SetScript("OnClick", function()
+        local db = ns.EnsureDB()
+        db.settings.defaultQuipMode = (db.settings.defaultQuipMode == "CUSTOM") and "RANDOM" or "CUSTOM"
+        if parent.Refresh then parent.Refresh() end
+        if ns.RefreshOptionsPanels then ns.RefreshOptionsPanels() end
+    end)
+    refreshFns[#refreshFns + 1] = function()
+        local isCust = (ns.EnsureDB().settings.defaultQuipMode == "CUSTOM")
+        defModeBtn:SetText(isCust and "Default /quip: Custom Quips" or "Default /quip: Random")
+    end
+
+    local customBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    customBtn:SetSize(190, 24)
+    customBtn:SetPoint("TOPLEFT", leftX + 270, y)
+    customBtn:SetScript("OnClick", function()
+        if ns.ToggleCustomQuipsPanel then
+            ns.ToggleCustomQuipsPanel()
+        end
+    end)
+    refreshFns[#refreshFns + 1] = function()
+        local cnt = ns.CountCustomQuips and ns.CountCustomQuips() or 0
+        customBtn:SetText(cnt > 0 and ("Customize Quips (" .. cnt .. ")") or "Customize Quips...")
+    end
     y = y - 34
 
     -- Output Channel selector
@@ -2056,7 +2090,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 648)
+    f:SetSize(500, 678)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -2189,6 +2223,9 @@ function ns.RefreshOptionsPanels()
     end
     if attitudeFrame and attitudeFrame.Refresh then
         attitudeFrame.Refresh()
+    end
+    if QuippyCustomQuipsFrame and QuippyCustomQuipsFrame.Refresh and QuippyCustomQuipsFrame:IsShown() then
+        QuippyCustomQuipsFrame.Refresh()
     end
 end
 

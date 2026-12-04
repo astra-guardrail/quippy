@@ -83,6 +83,8 @@ function ns.EnsureDB()
         toastDuration = 25,        -- seconds before toast auto-dismisses
         channel = "SAY",           -- SAY, EMOTE, PARTY, SELF
         showToast = true,
+        defaultQuipMode = "RANDOM", -- RANDOM or CUSTOM (plain /quip outside active triggers)
+        customBlendMode = "BLEND",  -- BLEND (50/50 mix) or ONLY (100% custom when defined for a trigger)
         triggers = {
             campfire = true,
             food = true,
@@ -108,6 +110,8 @@ function ns.EnsureDB()
     local s = QuippyDB.settings
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
+    if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
+    if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
         s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true }
     else
@@ -676,6 +680,10 @@ end
 --   20% General fireside RP / campfire lore / tall tales
 function ns.GenerateCampfireLine(forceCategory)
     local ctx = ns.BuildSpeechContext()
+    if not forceCategory and ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("campfire", ctx)
+        if cLine then return cLine, "campfire" end
+    end
     local att = ns.GetEffectiveAttitude(ctx)
     local attWeight = isCrossRaceAttitude(ctx, att) and 0.55 or 0.65
     if att ~= "NEUTRAL" and not forceCategory and math.random() < attWeight then
@@ -753,6 +761,10 @@ end
 --   25% Culinary & XP-feast RP lines (race/class/general)
 function ns.GenerateFoodLine()
     local ctx = ns.BuildSpeechContext()
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("food", ctx)
+        if cLine then return cLine, "food" end
+    end
     local att = ns.GetEffectiveAttitude(ctx)
     if att ~= "NEUTRAL" then
         if math.random() < 0.25 then
@@ -879,6 +891,11 @@ function ns.GenerateEatDrinkLine(kind, phase)
     end
     local resolvedKind = kind or ((math.random() < 0.50) and "eat" or "drink")
 
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip(resolvedKind, ctx)
+        if cLine then return cLine, resolvedKind end
+    end
+
     -- Phase: FULL (>=90% restored / refreshed!)
     if phase == "full" then
         local A = (att ~= "NEUTRAL") and ns.AttitudeQuips and ns.AttitudeQuips[att] or nil
@@ -931,6 +948,10 @@ end
 -- Polymorph quip picker (from Data_Polymorph.lua — 30 lines)
 function ns.GeneratePolymorphLine()
     local ctx = ns.BuildSpeechContext()
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("polymorph", ctx)
+        if cLine then return cLine, "polymorph" end
+    end
     local att = ns.GetEffectiveAttitude(ctx)
     if att ~= "NEUTRAL" and math.random() < 0.75 then
         local aLine = pickAttitudePool(att, "POLYMORPH", ctx)
@@ -1327,6 +1348,10 @@ function ns.GenerateLevelUpLine(newLevel)
 
     local lvl = tonumber(ctx.raw.level) or 1
     ns.lastDingLevel = lvl
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("levelup", ctx)
+        if cLine then return cLine, "levelup" end
+    end
     -- Mages hitting level 6 unlock Comprehension in WoW Forever!
     if lvl == 6 and ctx.classFile == "MAGE" and math.random() < 0.70 then
         return ns.ApplyAttitudeTone("The hidden ciphers of the arcane suddenly fall into place before my eyes—at last I can decipher the mysterious scrolls of Azeroth. (Level 6)", att), "levelup"
@@ -1362,6 +1387,10 @@ end
 --   70% of the time (or when bind location is unavailable), draws from 20 standard + 10 race + 10 class RP lines.
 function ns.GenerateHearthstoneLine()
     local ctx = ns.BuildSpeechContext()
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("hearthstone", ctx)
+        if cLine then return cLine, "hearthstone" end
+    end
     local att = ns.GetEffectiveAttitude(ctx)
 
     if ctx.raw.hearthDest and ctx.raw.hearthDest ~= "" and math.random() < 0.30 then
@@ -1477,6 +1506,10 @@ end
 --   Uses live departure ({flightFrom}), destination ({flightTo}), lore-accurate beast ({flightMount}), & Attitude!
 function ns.GenerateFlightLine(phase)
     local ctx = ns.BuildSpeechContext()
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("flight", ctx)
+        if cLine then return cLine, "flight" end
+    end
     local att = ns.GetEffectiveAttitude(ctx)
     local F = ns.FlightQuips
     if not F then
@@ -1583,6 +1616,11 @@ function ns.GenerateTravelLine(forceKind)
         return ns.GenerateFlightLine()
     end
 
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("travel", ctx)
+        if cLine then return cLine, "travel" end
+    end
+
     if att ~= "NEUTRAL" and math.random() < 0.70 then
         local aKey = (kind == "riding") and "TRAVEL_RIDE" or "TRAVEL_RUN"
         local aLine = pickAttitudePool(att, aKey, ctx)
@@ -1599,6 +1637,10 @@ end
 --   Preserves Cannibalize / Forsaken topic while voicing it in ANY chosen Attitude!
 function ns.GenerateCannibalizeLine()
     local ctx = ns.BuildSpeechContext()
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("cannibalize", ctx)
+        if cLine then return cLine, "cannibalize" end
+    end
     local att = ns.GetEffectiveAttitude(ctx)
     local C = ns.CannibalizeQuips
     if not C then
@@ -1630,6 +1672,11 @@ function ns.GenerateTransportLine(kind, hubName)
     if hubName and hubName ~= "" then
         ctx.raw.transportHub = hubName
         ctx.tokens.transportHub = hubName
+    end
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("transport", ctx)
+        if cLine then return cLine, "transport" end
     end
 
     local validKinds = {
@@ -1675,6 +1722,11 @@ function ns.GenerateSleepingBagLine(partnerOverride)
     if partner and partner ~= "" then
         ctx.raw.sleepPartner = partner
         ctx.tokens.sleepPartner = partner
+    end
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("sleepingbag", ctx)
+        if cLine then return cLine, "sleepingbag" end
     end
 
     local attTbl = (att ~= "NEUTRAL" and S.Attitude and S.Attitude[att]) or nil
@@ -1731,6 +1783,11 @@ function ns.GenerateAuctionLine(itemOverride, priceOverride)
     if price and price ~= "" then
         ctx.raw.auctionPrice = price
         ctx.tokens.auctionPrice = price
+    end
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("auction", ctx)
+        if cLine then return cLine, "auction" end
     end
 
     if ctx.raw.auctionItem and ctx.raw.auctionItem ~= "" then
@@ -1806,6 +1863,11 @@ function ns.GenerateInnBindLine(homeOverride, prevOverride)
     else
         ctx.raw.prevHome = ""
         ctx.tokens.prevHome = ""
+    end
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("innbind", ctx)
+        if cLine then return cLine, "innbind" end
     end
 
     local hubKey = resolveInnHubKey(home, ctx.tokens.zone)
@@ -1989,6 +2051,11 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
         ctx.tokens.skillRank = tostring(tonumber(skillRank))
     end
 
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("skillup", ctx)
+        if cLine then return cLine, "skillup" end
+    end
+
     local cat = ns.ResolveSkillCategory(ctx.tokens.skill)
     local rank = tonumber(ctx.raw.skillRank) or 0
     local unlock = ns.GetSkillUnlock(ctx.tokens.skill, rank)
@@ -2109,6 +2176,9 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.SleepingBagQuips)
     total = total + countTbl(ns.AuctionQuips)
     total = total + countTbl(ns.InnBindQuips)
+    if ns.CountCustomQuips then
+        total = total + ns.CountCustomQuips()
+    end
     return total
 end
 
@@ -2139,7 +2209,7 @@ SlashCmdList["QUIP"] = function(msg)
     local db = ns.EnsureDB()
 
     if cmd == "" then
-        -- Context-aware plain `/quip`: Flight -> Sleeping Bag -> Transport Hub/Ride -> Moving/Travel -> Arbitrary
+        -- Context-aware plain `/quip`: Flight -> Sleeping Bag -> Transport Hub/Ride -> Moving/Travel -> Default (Custom or Random)
         local tState = ns.GetTravelState()
         local inBag = ns.IsInSleepingBag and ns.IsInSleepingBag() or false
         local trKind, trHub = ns.GetCurrentTransportState and ns.GetCurrentTransportState() or nil, nil
@@ -2155,9 +2225,31 @@ SlashCmdList["QUIP"] = function(msg)
         elseif tState then
             local line = ns.GenerateTravelLine(tState)
             ns.SpeakLine(line, true, "travel")
+        elseif db.settings and db.settings.defaultQuipMode == "CUSTOM" and ns.GenerateCustomQuipLine then
+            local cLine = ns.GenerateCustomQuipLine()
+            if cLine then
+                ns.SpeakLine(cLine, true, "custom")
+            else
+                ns.Print("Default /quip is set to Custom Quips, but none are saved yet — type |cffffffff/quip custom|r to add some! Showing a random quip.")
+                local line = ns.GenerateArbitraryLine()
+                ns.SpeakLine(line, true, "arbitrary")
+            end
         else
             local line = ns.GenerateArbitraryLine()
             ns.SpeakLine(line, true, "arbitrary")
+        end
+    elseif cmd == "custom" or cmd == "customize" or cmd == "customquips" then
+        local sub = (arg or ""):lower():gsub("^%s*(.-)%s*$", "%1")
+        if sub == "say" or sub == "test" then
+            local cLine = ns.GenerateCustomQuipLine and ns.GenerateCustomQuipLine()
+            if cLine then
+                ns.SpeakLine(cLine, true, "custom")
+            else
+                ns.Print("No custom quips saved yet! Opening Customize Quips...")
+                if ns.ToggleCustomQuipsPanel then ns.ToggleCustomQuipsPanel() end
+            end
+        elseif ns.ToggleCustomQuipsPanel then
+            ns.ToggleCustomQuipsPanel()
         end
     elseif cmd == "random" or cmd == "any" then
         local line = ns.GenerateArbitraryLine()

@@ -26,6 +26,22 @@ Give every character on your account their own distinct voice via **`/quippy` �
 - **240 Item-Aware Auction House Quips:** Hooks Classic and Modern posting to name the exact item (and price) you just listed, gated by global cooldown so bulk posting never spams.
 - **215 Hearthstone & Astral Recall Farewells:** Pops at cast start so you can deliver your parting line before teleporting — naming your bind location 30% of the time.
 
+## Customize Quips & JSON Import/Export
+
+Author your own lines for **any trigger** via **`/quippy` → `Customize Quips...`** or **`/quip custom`**:
+
+- **Per-Character & Global Scopes:** Save lines just for one character (`This Character`) or share them across your entire account (`Global`).
+- **Default `/quip` Output:** Optionally switch plain `/quip` (when not in an active trigger like flight, sleeping bag, docks, or moving) to speak from **Custom Quips** instead of Random.
+- **Blend or Exclusive Mode:** Mix your custom quips 50/50 with built-in quips, or choose **Custom Only** for any trigger where you've added custom lines.
+- **Live Dynamic Tokens:** Click-to-insert tokens (`{zone}`, `{hearth}`, `{name}`, `{level}`, `{skill}`, `{auctionItem}`, `{sleepPartner}`, `{partyMember}`, and more) work inside custom quips too!
+- **Built-in JSON Import / Export:** Share packs with friends or back up your quips directly in-game using 3 supported formats:
+  1. **Scoped object:** `{ "global": { "campfire": ["..."] }, "character": { "general": ["..."] } }`
+  2. **Trigger map** (imports into current scope tab): `{ "campfire": ["..."], "auction": ["Fresh {auctionItem}!"] }`
+  3. **Plain array** (imports into current scope & trigger): `["Line one!", "Line two in {zone}!"]`
+- **Valid JSON trigger keys:** `general`, `campfire`, `food`, `eat`, `drink`, `sleepingbag`, `hearthstone`, `flight`, `transport`, `travel`, `skillup`, `levelup`, `polymorph`, `cannibalize`, `auction`, `innbind`.
+
+> **Content Disclaimer:** Custom quips are user-authored content. Quippy is not responsible for the content of custom quips you create or import.
+
 ## More Highlights
 
 - **Exact WoW Forever Profession & Skill-Up Intelligence:** Celebrates exact WoW Forever unlock ranks across all gathering, crafting, secondary (including **First Aid Healing Potions** and Mage **Comprehension** scroll tiers), combat, wand, ranged, and lockpicking skills — plus Herbalism picked-herb & skill-filtered Alchemy recipe awareness, and Weapon/Defense `every N` cadence until the final 10 points (`291–300+`).
@@ -48,8 +64,9 @@ Copy-Item -Recurse -Force ".\Quippy" "C:\Program Files (x86)\World of Warcraft\_
 
 | Command | Action |
 | :--- | :--- |
-| `/quip` | Generate a context-aware quip (**In Flight**, **Sleeping Bag**, **Docks**, **On the Road**, or **Random**) |
+| `/quip` | Generate a context-aware quip (**In Flight**, **Sleeping Bag**, **Docks**, **On the Road**, or your default: **Random** / **Custom Quips**) |
 | `/quippy` | Open the WoW-style Quippy Options panel |
+| `/quip custom [say]` | Open the **Customize Quips** UI (with JSON Import/Export), or speak a custom quip |
 | `/quip attitude [auto\|human\|dwarf\|nightelf\|gnome\|skyborne\|orc\|undead\|tauren\|troll\|neutral]` | Open the 2-column Attitude grid or switch voices |
 | `/quip sleep [partner]` / `/quip ah [item]` / `/quip inn [place]` | Test Sleeping Bag (solo or partner), Auction House, or New Inn Home quips |
 | `/quip flight [takeoff\|mid\|approach]` / `/quip transport\|zep\|boat\|tram` | Test any Flight phase or Dock/Zeppelin/Tram quip |
