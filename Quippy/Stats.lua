@@ -652,7 +652,7 @@ function ns.PrintCareerSummary()
     ns.Print(string.format("  Crafted: %s | Herbs: %s | Ore: %s | Skins: %s | Fish: %s | Jumps: %s",
         ctx.tokens.crafted, ctx.tokens.herbs, ctx.tokens.ores, ctx.tokens.skins, ctx.tokens.fish, ctx.tokens.jumps))
     if r.cannibalizes > 0 then
-        ns.Print("  Corpses Cannibalized: " .. ctx.tokens.cannibalizes)
+        ns.Print("  Humanoids Devoured (Cannibalize): " .. ctx.tokens.cannibalizes)
     end
 end
 

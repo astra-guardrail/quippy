@@ -1161,7 +1161,7 @@ local function onCannibalizeTriggered(source)
         reason = reason .. " (" .. source .. ")"
     end
     if (stats.cannibalizes or 0) > 0 then
-        reason = reason .. string.format(" — Career feasts: %d", stats.cannibalizes)
+        reason = reason .. string.format(" — Humanoids devoured: %d", stats.cannibalizes)
     end
     ns.SpeakLine(line, false, "cannibalize", reason)
 end
