@@ -80,7 +80,7 @@ end
 
 -- Scan player buffs safely (WoW Forever 16001 C_UnitAuras + issecretvalue guard)
 local function scanPlayerAuras()
-    local hasCampfire, hasWellFed, hasEating, hasDrinking = false, false, false, false
+    local hasCampfire, hasWellFed, hasEating, hasDrinking, hasCannibalize = false, false, false, false, false
     local wellFedName = nil
 
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
@@ -92,6 +92,9 @@ local function scanPlayerAuras()
                 local spellID = ns.SafeNum(aura.spellId, 0)
                 if spellID == 7353 or (name ~= "" and matchAny(name, CAMPFIRE_PATTERNS)) then
                     hasCampfire = true
+                end
+                if spellID == 20577 or spellID == 20578 or (name ~= "" and name:lower():find("cannibalize", 1, true)) then
+                    hasCannibalize = true
                 end
                 if name ~= "" then
                     if isWellFedAura(name) then
@@ -115,6 +118,7 @@ local function scanPlayerAuras()
                 local sName = ns.SafeStr(name, "")
                 local sID = ns.SafeNum(spellID, 0)
                 if sID == 7353 or matchAny(sName, CAMPFIRE_PATTERNS) then hasCampfire = true end
+                if sID == 20577 or sID == 20578 or sName:lower():find("cannibalize", 1, true) then hasCannibalize = true end
                 if isWellFedAura(sName) then
                     hasWellFed = true
                     wellFedName = sName
@@ -125,7 +129,7 @@ local function scanPlayerAuras()
         end
     end
 
-    return hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName
+    return hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName, hasCannibalize
 end
 
 local TRIGGER_LABELS = {
@@ -142,6 +146,7 @@ local TRIGGER_LABELS = {
     hearthstone = "Hearthstone",
     travel      = "On the Road",
     flight      = "In Flight",
+    cannibalize = "Cannibalize",
 }
 
 local SELECTABLE_TYPES = {
@@ -154,6 +159,7 @@ local SELECTABLE_TYPES = {
     { key = "food",        label = "Well-Fed Feast" },
     { key = "eat",         label = "Eat / Snack" },
     { key = "drink",       label = "Drink / Rest" },
+    { key = "cannibalize", label = "Cannibalize" },
     { key = "polymorph",   label = "Polymorph" },
     { key = "skillup",     label = "Skill-Up" },
     { key = "levelup",     label = "Level-Up" },
@@ -180,6 +186,8 @@ local function generateLineForMode(mode)
         return ns.GenerateTravelLine()
     elseif mode == "flight" then
         return ns.GenerateFlightLine()
+    elseif mode == "cannibalize" then
+        return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
         return ns.GenerateCampfireLine("starter")
     elseif mode == "data" then
@@ -956,7 +964,50 @@ ns.RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
     ns.SpeakLine(line, false, "hearthstone", reason)
 end)
 
--- Polymorph cast trigger
+-- Cannibalize trigger (Forsaken racial — channeled 10s spell, 2-min CD: bypasses 60s global CD!)
+local lastCannibalizeAt = 0
+local lastCannibalizeCountAt = 0
+local function onCannibalizeTriggered(source)
+    local now = time()
+    local _, stats = ns.EnsureDB()
+    if (now - lastCannibalizeCountAt) >= 12 then
+        lastCannibalizeCountAt = now
+        stats.cannibalizes = (stats.cannibalizes or 0) + 1
+    end
+    if not isTriggerEnabled("cannibalize") then return end
+    if InCombatLockdown() then return end
+    if (now - lastCannibalizeAt) < 15 then return end
+    lastCannibalizeAt = now
+    lastAutoQuipAt = now
+
+    local line = ns.GenerateCannibalizeLine()
+    local reason = "Channeled Cannibalize"
+    if source and source ~= "" then
+        reason = reason .. " (" .. source .. ")"
+    end
+    if (stats.cannibalizes or 0) > 0 then
+        reason = reason .. string.format(" — Career feasts: %d", stats.cannibalizes)
+    end
+    ns.SpeakLine(line, false, "cannibalize", reason)
+end
+
+ns.RegisterEvent("UNIT_SPELLCAST_CHANNEL_START", function(_, unit, _, spellID)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    local id = ns.SafeNum(spellID, 0)
+    local sName = ""
+    if id > 0 then
+        if C_Spell and C_Spell.GetSpellName then
+            sName = ns.SafeStr(C_Spell.GetSpellName(id), "")
+        elseif GetSpellInfo then
+            sName = ns.SafeStr(GetSpellInfo(id), "")
+        end
+    end
+    if id == 20577 or (sName ~= "" and sName:lower():find("cannibalize", 1, true)) then
+        onCannibalizeTriggered("Channel started")
+    end
+end)
+
+-- Polymorph & Cannibalize cast trigger
 ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if ns.IsSecret(unit) or unit ~= "player" then return end
     local id = ns.SafeNum(spellID, 0)
@@ -967,17 +1018,26 @@ ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     elseif GetSpellInfo then
         sName = ns.SafeStr(GetSpellInfo(id), "")
     end
-    if sName ~= "" and sName:lower():find("polymorph", 1, true) then
+    local low = sName:lower()
+    if id == 20577 or (low ~= "" and low:find("cannibalize", 1, true)) then
+        onCannibalizeTriggered("Cast started")
+    elseif low ~= "" and low:find("polymorph", 1, true) then
         onPolymorphTriggered(sName)
     end
 end)
 
--- Aura watcher for Cozy Fire / Campfire / Well Fed / Eating / Drinking
+-- Aura watcher for Cozy Fire / Campfire / Well Fed / Eating / Drinking / Cannibalize
+local wasCannibalizing = false
 ns.RegisterEvent("UNIT_AURA", function(_, unit)
     if ns.IsSecret(unit) or unit ~= "player" then return end
     if UnitAffectingCombat and UnitAffectingCombat("player") then return end
 
-    local hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName = scanPlayerAuras()
+    local hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName, hasCannibalize = scanPlayerAuras()
+
+    if hasCannibalize and not wasCannibalizing then
+        onCannibalizeTriggered("Cannibalize aura detected")
+    end
+    wasCannibalizing = hasCannibalize
 
     if hasCampfire and not wasAtCampfire then
         onCampfireRestTriggered("Campfire aura detected (Cozy Fire / Campfire)")
@@ -1211,6 +1271,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "levelup",     label = "Level-Ups (Ding!)",       col = 1, row = 2 },
         { key = "hearthstone", label = "Hearthstone / Recall",    col = 0, row = 3 },
         { key = "flight",      label = "Flight Paths (Gryphon/Bat)", col = 1, row = 3 },
+        { key = "cannibalize", label = "Cannibalize (Forsaken)",  col = 0, row = 4 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -1223,7 +1284,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 210, y - td.row * 24)
     end
-    y = y - 106
+    y = y - 130
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1300,7 +1361,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(440, 514)
+    f:SetSize(440, 538)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)

@@ -596,8 +596,8 @@ ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
         end
         local low = sName:lower()
 
-        if id == 20577 or low == "cannibalize" then inc(stats, "cannibalizes", 1)
-        elseif low:find("basic campfire") or low:find("campfire") then inc(stats, "campfiresLit", 1)
+        -- Cannibalize is counted cleanly with debounce in Triggers.lua across channel/cast/aura events
+        if low:find("basic campfire") or low:find("campfire") then inc(stats, "campfiresLit", 1)
         elseif low:find("polymorph") then inc(stats, "polymorphs", 1)
         elseif low == "feign death" then inc(stats, "feigns", 1)
         elseif low == "vanish" then inc(stats, "vanishes", 1)

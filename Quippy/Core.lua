@@ -92,6 +92,7 @@ function ns.EnsureDB()
             levelup = true,
             hearthstone = true,
             flight = true,
+            cannibalize = true,
         },
         skillSteps = {
             gathering = 1,
@@ -109,6 +110,7 @@ function ns.EnsureDB()
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
         if s.triggers.flight == nil then s.triggers.flight = true end
+        if s.triggers.cannibalize == nil then s.triggers.cannibalize = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -1165,6 +1167,22 @@ function ns.GenerateTravelLine(forceKind)
     return ns.ApplyAttitudeTone(line or "The road stretches long ahead, yet my stride holds steady.", att), "travel"
 end
 
+-- Forsaken Cannibalize RP quip generator
+function ns.GenerateCannibalizeLine()
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local C = ns.CannibalizeQuips
+    if not C then
+        return ns.ApplyAttitudeTone("Waste not, want not—give me a moment to dine in peace.", att), "cannibalize"
+    end
+    if att ~= "NEUTRAL" and C.Attitude and C.Attitude[att] and math.random() < 0.70 then
+        local aLine = ns.PickTemplatedLine(C.Attitude[att], ctx)
+        if aLine then return aLine, "cannibalize" end
+    end
+    local line = ns.PickTemplatedLine(C.General, ctx)
+    return ns.ApplyAttitudeTone(line or "Waste not, want not—give me a moment to dine in peace.", att), "cannibalize"
+end
+
 -- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
 function ns.GenerateArbitraryLine()
     local ctx = ns.BuildSpeechContext()
@@ -1316,6 +1334,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.AttitudeQuips)
     total = total + countTbl(ns.TravelQuips)
     total = total + countTbl(ns.FlightQuips)
+    total = total + countTbl(ns.CannibalizeQuips)
     return total
 end
 
@@ -1373,6 +1392,9 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "flight" or cmd == "fly" or cmd == "taxi" or cmd == "gryphon" or cmd == "bat" then
         local line = ns.GenerateFlightLine()
         ns.SpeakLine(line, true, "flight")
+    elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
+        local line = ns.GenerateCannibalizeLine()
+        ns.SpeakLine(line, true, "cannibalize")
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         if ns.ToggleOptionsPanel then ns.ToggleOptionsPanel() end
     elseif cmd == "campfire" or cmd == "fire" then

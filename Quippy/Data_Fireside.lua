@@ -1552,3 +1552,68 @@ ns.FlightQuips = {
         },
     },
 }
+
+-- =========================================================================
+-- FORSAKEN CANNIBALIZE QUIPS — Darkly Witty In-Character RP (50 unique lines)
+-- =========================================================================
+
+ns.CannibalizeQuips = {
+    General = {
+        "Waste not, want not—the living really do get dreadfully squeamish about practical dining.",
+        "One moment, please; this fallen fellow still has a bit of warmth left to share.",
+        "Do avert your eyes if you possess a delicate stomach—I am merely tending to my stitching.",
+        "Fresh off the battlefield, zero firewood required, and not a single copper owed to an innkeeper.",
+        "Forgive my manners—I would use a fork, if the road provided silverware.",
+        "Ah, delightful. A touch gamey for {zone}, yet remarkably restorative.",
+        "They insisted on picking a fight; it seems only polite to finish every last scrap.",
+        "Why carry heavy loaves of bread when our adversaries so generously bring themselves?",
+        "Dark Lady's practical thrift: never leave a perfectly serviceable meal lying in the dirt.",
+        "Do hold the march for a few heartbeats—even the dead must dine in peace.",
+        "Look away if you must, warm-blooded ones; survival is rarely tidy.",
+        "My jaw creaks less already—amazing what a hasty roadside banquet can mend.",
+        "Honestly, the cuisine in {zone} is far fresher than anything served in {hearth}.",
+        "No need for a campfire or spices when battle supplies dinner piping hot.",
+        "Care to join me? No? More for these weary bones, then.",
+        "I have endured worse meals back in the crypts of Lordaeron—this one is practically gourmet.",
+        "Pardon the crunching; a Forsaken's table etiquette died right along with their heartbeat.",
+        "A quick bite to knit the bones back together—give me a moment to wipe my chin.",
+        "They tried to put me back in the grave; instead they ended up as supper. Poetic, really.",
+        "Funny how nobody ever asks to share rations once I kneel beside a fallen foe.",
+        "Keep watch on the road while I dine—nothing ruins a snack like an uninvited second course.",
+        "Not even a speck on my {attire}... well, hardly a speck worth mentioning.",
+        "A modest repast beneath the open sky—Mother always did say not to waste good food.",
+        "The living fuss endlessly over seasoning, yet raw victory tastes splendid on its own.",
+        "Give my compliments to the local ruffians of {subzone}; surprisingly tender.",
+        "A brief pause to restore my vigor—try not to look quite so horrified.",
+        "No tavern bill, no dry crusts, and plenty of iron for the bones.",
+        "One must keep one's strength up, even if one's pulse gave up years ago.",
+        { req = "cannibalizes", min = 2, t = "Another hearty battlefield supper—one loses count of how many foes have kept me stitched together. ({cannibalizes} feasts)" },
+        { req = "cannibalizes", min = 5, t = "I have dined off more fallen adversaries than most innkeepers serve in a season. ({cannibalizes} feasts)" },
+        { req = "cannibalizes", min = 10, t = "At this rate, the Royal Apothecary Society ought to ask me for culinary notes. ({cannibalizes} feasts)" },
+        { req = "partyMember", t = "Do not give me that look, {partyMember}—at least I am not asking you for a bandage." },
+        { req = "partyMember", t = "Hold a moment, {partyMember}—I shall be right with you as soon as I finish my... trail snack." },
+        { req = "nearbyMob", t = "Do not worry, {nearbyMob}—if you keep hovering over there, you might be dessert." },
+    },
+    Attitude = {
+        ORC = {
+            "Hey, don't look so weird—free meat right here on da ground! Saves coin!",
+            "Crunch, crunch! Tastes kinda funny, fixes me scrapes real good though!",
+            "No fire needed, no cookin' needed! Dat's what me call fast food!",
+            "Wait a sec! Me busy havin' a quick nibble right here!",
+            "He tried to bonk me, now me eatin' him. Fair trade!",
+            "Ooh, chewy! Way better dan dry bread in me pocket!",
+            "Don't mind me, just grabbin' a quick battlefield snack! Yum!",
+            "Saves bandages AND fills me belly! Smartest trick ever!",
+        },
+        SKYBORNE = {
+            "Pray avert your gaze—even a grim necessity may be conducted with impeccable table manners.",
+            "Honestly, it is barbaric dining without linen napkins, yet one must maintain one's vitality.",
+            "How delightfully austere: a fresh battlefield repast, savored with aristocratic composure.",
+            "Do forgive the rustic setting; necessity occasionally requires lowering one's culinary standards.",
+            "Scarcely a banquet from Zephras Isle, yet remarkably invigorating all the same.",
+            "Kindly keep a respectful distance while I refresh myself—staring is terribly uncouth.",
+            "Not a single smudge upon my {attire}; refinement is possible even in the darkest of habits.",
+            "A brief, dignified indulgence—and far more economical than patronizing provincial inns.",
+        },
+    },
+}
