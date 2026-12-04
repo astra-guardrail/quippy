@@ -92,11 +92,23 @@ local IGNORED_SPELLS = {
     ["LOGINEFFECT"] = true,
     ["Opening - No Text"] = true,
     ["Opening"] = true,
+    ["Unlocking"] = true,
     ["Food"] = true,
     ["Drink"] = true,
     ["Nutritious Food"] = true,
     ["Refreshment"] = true,
     ["Food & Drink"] = true,
+    ["Restore Mana"] = true,
+    ["Gadgetzan"] = true,
+    ["Booty Bay"] = true,
+    ["Ratchet"] = true,
+    ["Everlook"] = true,
+    ["Armor"] = true,
+    ["Spirit"] = true,
+    ["Strength"] = true,
+    ["Stamina"] = true,
+    ["Intellect"] = true,
+    ["Agility"] = true,
 }
 
 -- Helper to find the key with the highest count in a map
