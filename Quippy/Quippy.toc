@@ -3,6 +3,7 @@
 ## Notes: Campfire, Well-Fed, snack/drink, Polymorph, skill-up, and level-up RP companion — speaks data-driven career stories, conversation starters, and milestone quips.
 ## Author: Quippy
 ## Version: 1.0.0
+## X-Curse-Project-ID: 1850843
 ## SavedVariables: QuippyDB
 
 Core.lua
