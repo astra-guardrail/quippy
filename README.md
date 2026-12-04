@@ -1,22 +1,35 @@
-# Quippy (World of Warcraft: Forever Addon)
+![Quippy Hero Banner](assets/quippy_hero_banner.jpg)
 
-An immersive, deeply in-character roleplay & career-data quip companion for **World of Warcraft: Forever** (`Interface: 16001`) packed with **4,279 unique lines**.
+# Quippy — In-Character RP Companion for World of Warcraft: Forever
 
-## Features
+**Quippy** brings Azeroth to life with **4,329+ deeply in-character roleplay & career-data quips** tailored specifically for **World of Warcraft: Forever** (`Interface: 16001`). Every line speaks like a true inhabitant of Azeroth — tucking skill ranks, levels, and career counters neatly into parentheses like `(Herbalism 70)` or `(Level 40)` so your immersion never breaks.
 
-- **Pure In-Character Azerothian Roleplay:** All quips are written in-character, with numeric skill ranks, levels, and career tallies tucked cleanly into parentheses (e.g. `(Herbalism 70)`, `(Level 40)`) so speech never breaks immersion.
-- **Per-Character Selectable Attitudes (`/quippy` → `Attitude:`):** Choose **Auto (Race)**, **Neutral**, **Orc** (lovably dim & blunt), or **Skyborne** (haughty Zephras Isle refinement) independently per character without changing triggers, factual details, or chat channels.
-- **Persistent Career Database (`QuippyDB`):** Tracks per-mob kills (including gray & level-60 kills), spells cast, quests, deaths, deathless streaks, campfires rested, Well-Fed meals, herbs picked, looted/crafted items, and zones visited across sessions.
-- **Smart Automatic Triggers** (all toggleable in `/quippy` Options, with a hoverable `?` tooltip showing what triggered each popup):
-  - **Campfire Resting:** 50% career-data stories, 30% race/class/zone/dungeon campfire questions (`?`), 20% fireside RP.
-  - **Well-Fed Feasts & Eat/Drink Anything:** Taint-free bag diff detects the exact food/drink consumed, plus party-member and nearby-mob context lines.
-  - **Skill-Ups & WoW Forever Milestones:** Exact WoW Forever unlock callouts across every gathering, crafting, secondary (including First Aid Healing Potions and Mage Comprehension), combat, wand, ranged, and lockpicking skill — plus Herbalism picked-herb & skill-filtered Alchemy recipe awareness.
-  - **Level-Ups:** General, class-specific, and exact milestone celebrations (6, 10, 20, 30, 40, 50, 59, 60) that bypass the 60s global cooldown and queue cleanly during combat.
-  - **Hearthstone & Astral Recall:** 215 in-character farewells triggered at cast start (so you can speak before teleporting), naming your bind location 30% of the time.
-  - **Flight Paths (Gryphon / Hippogryph / Wind Rider / Bat):** 300 route-, destination-, departure-, and beast-aware RP lines triggered on takeoff and via `/quip` mid-flight.
-  - **Autorun / Autoride Travel:** Typing `/quip` while moving on foot or mounted automatically serves an in-character travel quip.
-  - **Polymorph Casts:** 30 Dalaran/Kirin Tor Mage sheep quips.
-- **Taint-Free Click-to-Say Toast:** Uses Blizzard `SecureActionButtonTemplate` macro buttons (`[Say]`, `[≡]` channel picker for `/s`, `/p`, `/g`, `/ra`, `/y`, `/e`, `/1`, `[Reroll]`, `[Topic:]` switcher, `[Dismiss]`) and pauses auto-dismiss whenever you hover, drag, click, or browse menus.
+![One-Click Taint-Free Roleplay Toast](assets/quippy_toast_showcase.jpg)
+
+## Per-Character Attitudes
+
+Give every character on your account their own distinct voice via **`/quippy` → `Attitude`** — without altering triggers, factual details, or chat channels:
+
+![Per-Character Attitudes Showcase](assets/quippy_attitudes_showcase.jpg)
+
+- **Auto (Race):** Automatically picks your race's signature attitude (Orc → Orc, Skyborne → Skyborne, others → Neutral).
+- **Neutral:** Grounded, authentic Azerothian roleplay voice.
+- **Orc:** Lovably dim and blunt — short sentences, simple words, readable phonetic charm.
+- **Skyborne:** Haughty and pretentious — refined Zephras Isle grandeur for the most mundane tasks.
+
+## Route-Aware Flight Paths & Hearthstone Farewells
+
+![300 Route-Aware Flight Quips & 215 Hearthstone Farewells](assets/quippy_flight_hearthstone.jpg)
+
+- **300 Flight Path RP Quips:** Detects your departure locale, destination locale, and lore-accurate beast (**Gryphon**, **Hippogryph**, **Wind Rider**, or **Bat**) on takeoff and mid-flight.
+- **215 Hearthstone & Astral Recall Farewells:** Pops at cast start so you can deliver your parting line before teleporting — naming your bind location 30% of the time.
+
+## More Highlights
+
+- **Exact WoW Forever Profession & Skill-Up Intelligence:** Celebrates exact WoW Forever unlock ranks across all gathering, crafting, secondary (including **First Aid Healing Potions** and Mage **Comprehension** scroll tiers), combat, wand, ranged, and lockpicking skills — plus Herbalism picked-herb & skill-filtered Alchemy recipe awareness.
+- **Campfires, Feasts, Eat/Drink, Level-Ups, Polymorph, Cannibalize & Autorun Travel:** Every automatic trigger is toggleable in `/quippy` Options and includes a hoverable **`?`** tooltip showing exactly what triggered it.
+- **Taint-Free Click-to-Say Toast:** Uses Blizzard's native `SecureActionButtonTemplate` with `[Say]`, `[≡]` channel picker (`/s`, `/p`, `/g`, `/ra`, `/y`, `/e`, `/1`), `[Reroll]`, `[Topic:]` switcher, `[Dismiss]`, and interaction-aware auto-hide.
+- **Persistent Career Database (`QuippyDB`):** Tracks per-mob kills (including gray & level-60 kills), spells, quests, campfires rested, meals eaten, herbs gathered, and zones visited across sessions.
 
 ## Installation
 
@@ -26,17 +39,19 @@ Copy the `Quippy` folder into your WoW Forever `Interface\AddOns\` directory:
 Copy-Item -Recurse -Force ".\Quippy" "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\"
 ```
 
-Launch WoW Forever and ensure **Quippy** is enabled in the AddOns list.
+Or install directly from **CurseForge**: https://www.curseforge.com/wow/addons/quippy
 
 ## Slash Commands
 
-- `/quip` — Generate a random quip (or an **On the Road** / **In Flight** quip if currently moving/flying)
-- `/quippy` — Open the WoW-style Quippy Options panel (also under **Options → AddOns → Quippy**)
-- `/quip attitude [auto|neutral|orc|skyborne]` — Open the per-character Attitude pane or switch voices
-- `/quip campfire | data | starter | rp | food | eat | drink | poly | hearth | travel | run | ride | flight`
-- `/quip skill <name> <rank>` | `/quip ding [level]`
-- `/quip stats` | `/quip resetstats` | `/quip count`
-- `/quip channel <SAY|PARTY|EMOTE|SELF>` | `/quip cooldown <seconds>` | `/quip toggle`
+| Command | Action |
+| :--- | :--- |
+| `/quip` | Generate a random quip (or **On the Road** / **In Flight** if moving/flying) |
+| `/quippy` | Open the WoW-style Quippy Options panel |
+| `/quip attitude [auto\|neutral\|orc\|skyborne]` | Open the per-character Attitude pane or switch voices |
+| `/quip campfire\|food\|eat\|drink\|poly\|hearth\|travel\|flight\|cannibalize` | Generate a quip for a specific topic |
+| `/quip skill <name> <rank>` / `/quip ding [level]` | Preview a skill-up unlock or level-up milestone |
+| `/quip stats` / `/quip count` | View your persistent career stats or loaded quip count |
+| `/quip feedback [note]` | Log in-game feedback with automatic last-quip context |
 
 ## License
 
