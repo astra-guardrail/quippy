@@ -777,6 +777,25 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
         if uLine then return uLine, "skillup" end
     end
 
+    -- On Herbalism skill-ups where we know the exact herb just picked:
+    --   If player ALSO has Alchemy: 35% herb+Alchemy recipe quip, 25% herb-picked quip, 40% general Herbalism pool
+    --   Otherwise: 45% herb-picked quip, 55% general Herbalism pool
+    if cat == "HERBALISM" and ctx.raw.pickedHerb and ctx.raw.pickedHerb ~= "" then
+        local r = math.random()
+        if ctx.raw.herbCraft and ctx.raw.herbCraft ~= "" then
+            if r < 0.35 and ns.HerbAlchemyQuips then
+                local alchLine = ns.PickTemplatedLine(ns.HerbAlchemyQuips, ctx)
+                if alchLine then return alchLine, "skillup" end
+            elseif r < 0.60 and ns.HerbPickedQuips then
+                local herbLine = ns.PickTemplatedLine(ns.HerbPickedQuips, ctx)
+                if herbLine then return herbLine, "skillup" end
+            end
+        elseif r < 0.45 and ns.HerbPickedQuips then
+            local herbLine = ns.PickTemplatedLine(ns.HerbPickedQuips, ctx)
+            if herbLine then return herbLine, "skillup" end
+        end
+    end
+
     local isMilestone = ns.SkillMilestones[rank] == true
     local S = ns.SkillQuips or {}
 
@@ -819,6 +838,8 @@ function ns.CountTotalLines()
     total = total + #(ns.PolymorphLines or {})
     total = total + countTbl(ns.SkillQuips)
     total = total + countTbl(ns.SkillUnlockQuips)
+    total = total + #(ns.HerbPickedQuips or {})
+    total = total + #(ns.HerbAlchemyQuips or {})
     return total
 end
 

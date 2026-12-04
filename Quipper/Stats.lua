@@ -55,6 +55,8 @@ function ns.NewCareerRecord()
         -- Professions & Gathering
         fishCaught = 0,
         herbsGathered = 0,
+        lastHerbPicked = "",
+        lastHerbPickedAt = 0,
         oresMined = 0,
         beastsSkinned = 0,
         itemsCrafted = 0,
@@ -174,6 +176,26 @@ function ns.FindPartyMemberName()
     return candidates[math.random(1, #candidates)]
 end
 
+-- Check whether the current character knows Alchemy (taint-free & secret-safe)
+function ns.PlayerHasAlchemy()
+    if GetProfessions and GetProfessionInfo then
+        local p1, p2 = GetProfessions()
+        for _, idx in ipairs({ p1, p2 }) do
+            if idx then
+                local pname = GetProfessionInfo(idx)
+                if not ns.IsSecret(pname) and type(pname) == "string" and pname:lower() == "alchemy" then
+                    return true
+                end
+            end
+        end
+    end
+    local _, stats = ns.EnsureDB()
+    if stats.skills and stats.skills["Alchemy"] and stats.skills["Alchemy"] > 0 then
+        return true
+    end
+    return false
+end
+
 -- Build the unified template context for speech rendering
 function ns.BuildSpeechContext()
     local _, stats = ns.EnsureDB()
@@ -218,6 +240,18 @@ function ns.BuildSpeechContext()
 
     local hasMana = (classFile ~= "WARRIOR" and classFile ~= "ROGUE") and 1 or 0
     local hasWand = (classFile == "MAGE" or classFile == "PRIEST" or classFile == "WARLOCK") and 1 or 0
+
+    local pickedHerb = ""
+    local herbCraft = ""
+    if stats.lastHerbPicked and stats.lastHerbPicked ~= "" and (time() - (stats.lastHerbPickedAt or 0)) <= 12 then
+        pickedHerb = stats.lastHerbPicked
+        if ns.PlayerHasAlchemy() and ns.HerbAlchemyUses and ns.HerbAlchemyUses[pickedHerb] then
+            local uses = ns.HerbAlchemyUses[pickedHerb]
+            if #uses > 0 then
+                herbCraft = uses[math.random(1, #uses)]
+            end
+        end
+    end
 
     local raw = {
         kills = stats.kills or 0,
@@ -277,6 +311,8 @@ function ns.BuildSpeechContext()
         attire = attire,
         hasMana = hasMana,
         hasWand = hasWand,
+        pickedHerb = pickedHerb,
+        herbCraft = herbCraft,
         looted = stats.itemsLooted or 0,
         grays = stats.grayLooted or 0,
         greens = stats.greenLooted or 0,
@@ -365,6 +401,8 @@ function ns.BuildSpeechContext()
         nearbyMob = raw.nearbyMob,
         partyMember = raw.partyMember,
         attire = attire,
+        pickedHerb = raw.pickedHerb,
+        herbCraft = raw.herbCraft,
         looted = ns.FormatNumber(raw.looted),
         grays = ns.FormatNumber(raw.grays),
         greens = ns.FormatNumber(raw.greens),
@@ -516,6 +554,10 @@ ns.RegisterEvent("CHAT_MSG_LOOT", function(_, msg)
         if itemName ~= "" then stats.lastCrafted = itemName end
     elseif msg:find("^You receive loot:") then
         inc(stats, "itemsLooted", qty)
+        if itemName ~= "" and ns.HerbAlchemyUses and ns.HerbAlchemyUses[itemName] then
+            stats.lastHerbPicked = itemName
+            stats.lastHerbPickedAt = time()
+        end
         local color = link:match("^|c(%x%x%x%x%x%x%x%x)")
         if color then
             local c = color:lower()

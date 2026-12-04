@@ -515,6 +515,16 @@ local function onSkillUpTriggered(skillName, skillRank)
     end
     if not tryConsumeGlobalCooldown() then return end
 
+    -- For Herbalism, wait 0.25s so CHAT_MSG_LOOT finishes recording the exact herb just picked
+    if skillName:lower() == "herbalism" then
+        C_Timer.After(0.25, function()
+            if InCombatLockdown() then return end
+            local line = ns.GenerateSkillUpLine(skillName, skillRank)
+            ns.SpeakLine(line, false, "skillup")
+        end)
+        return
+    end
+
     local line = ns.GenerateSkillUpLine(skillName, skillRank)
     ns.SpeakLine(line, false, "skillup")
 end

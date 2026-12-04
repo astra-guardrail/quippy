@@ -106,6 +106,71 @@ ns.SkillQuips.HERBALISM = {
     { req = "skillRank", min = 300, t = "Three hundred out of three hundred in Herbalism—the wilds have no secrets left!" },
 }
 
+-- Classic / WoW Forever herbs mapped to authentic Alchemy recipes they can brew
+ns.HerbAlchemyUses = {
+    ["Peacebloom"]          = { "Minor Healing Potion", "Weak Troll's Blood Potion", "Elixir of Minor Defense" },
+    ["Silverleaf"]          = { "Minor Healing Potion", "Elixir of Lion's Strength", "Elixir of Minor Agility" },
+    ["Earthroot"]           = { "Elixir of Minor Fortitude", "Elixir of Lion's Strength", "Rage Potion" },
+    ["Mageroyal"]           = { "Minor Mana Potion", "Elixir of Wisdom", "Healing Potion" },
+    ["Briarthorn"]          = { "Healing Potion", "Swiftness Potion", "Lesser Mana Potion", "Elixir of Poison Resistance" },
+    ["Swiftthistle"]        = { "Swiftness Potion", "Free Action Potion" },
+    ["Stranglekelp"]        = { "Free Action Potion", "Swim Speed Potion", "Elixir of Water Breathing", "Lesser Mana Potion" },
+    ["Bruiseweed"]          = { "Healing Potion", "Elixir of Giant Growth", "Elixir of Defense" },
+    ["Wild Steelbloom"]     = { "Lesser Invisibility Potion", "Elixir of Fortitude", "Elixir of Lesser Agility" },
+    ["Grave Moss"]          = { "Shadow Protection Potion", "Shadow Oil" },
+    ["Kingsblood"]          = { "Greater Healing Potion", "Elixir of Agility", "Great Rage Potion", "Nature Protection Potion" },
+    ["Liferoot"]            = { "Strong Troll's Blood Potion", "Frost Protection Potion", "Nature Protection Potion" },
+    ["Fadeleaf"]            = { "Invisibility Potion", "Lesser Invisibility Potion", "Shadow Protection Potion" },
+    ["Goldthorn"]           = { "Mana Potion", "Elixir of Fortitude", "Elixir of Greater Defense", "Fire Protection Potion" },
+    ["Khadgar's Whisker"]   = { "Greater Mana Potion", "Elixir of Greater Intellect", "Elixir of Detect Undead" },
+    ["Wintersbite"]         = { "Frost Oil", "Elixir of Frost Power" },
+    ["Firebloom"]           = { "Elixir of Firepower", "Greater Fire Protection Potion", "Fire Oil" },
+    ["Purple Lotus"]        = { "Catseye Elixir", "Mighty Troll's Blood Potion", "Arcane Elixir" },
+    ["Arthas' Tears"]       = { "Elixir of Shadow Power", "Gift of Arthas" },
+    ["Sungrass"]            = { "Superior Healing Potion", "Elixir of Greater Agility", "Greater Arcane Elixir", "Limited Invulnerability Potion" },
+    ["Blindweed"]           = { "Limited Invulnerability Potion", "Arcane Elixir", "Superior Mana Potion", "Elixir of Greater Water Breathing" },
+    ["Ghost Mushroom"]      = { "Invisibility Potion", "Elixir of Shadow Power", "Elixir of Demonslaying" },
+    ["Gromsblood"]          = { "Elixir of the Giants", "Mighty Rage Potion", "Elixir of Demonslaying", "Greater Shadow Protection Potion" },
+    ["Golden Sansam"]       = { "Major Healing Potion", "Elixir of Superior Defense", "Elixir of Brute Force" },
+    ["Dreamfoil"]           = { "Elixir of the Mongoose", "Greater Arcane Elixir", "Major Mana Potion", "Greater Fire Protection Potion", "Flask of Supreme Power" },
+    ["Mountain Silversage"] = { "Elixir of the Mongoose", "Major Healing Potion", "Major Mana Potion", "Flask of the Titans", "Flask of Supreme Power" },
+    ["Plaguebloom"]         = { "Elixir of the Mongoose", "Elixir of Superior Defense", "Major Troll's Blood Potion" },
+    ["Icecap"]              = { "Major Mana Potion", "Flask of Distilled Wisdom", "Greater Frost Protection Potion" },
+    ["Black Lotus"]         = { "Flask of the Titans", "Flask of Supreme Power", "Flask of Distilled Wisdom", "Flask of Chromatic Resistance" },
+}
+
+-- Herbalism skill-up quips that mention the exact herb just picked
+ns.HerbPickedQuips = {
+    { req = "pickedHerb", t = "Herbalism {skillRank}! Plucked that {pickedHerb} clean by the root without bruising a single leaf." },
+    { req = "pickedHerb", t = "Hit {skillRank} Herbalism off a fresh {pickedHerb}—not a bad find out here in {zone}!" },
+    { req = "pickedHerb", t = "Herbalism {skillRank}! Always worth detouring off the road for fresh {pickedHerb}." },
+    { req = "pickedHerb", t = "Just hit {skillRank} in Herbalism harvesting {pickedHerb}. My herb pouch smells amazing right now." },
+    { req = "pickedHerb", t = "Herbalism {skillRank}! That {pickedHerb} came out of the soil cleaner than ever." },
+    { req = "pickedHerb", t = "Up to {skillRank} Herbalism—another pristine bundle of {pickedHerb} tucked safely away." },
+    { req = "pickedHerb", t = "Herbalism {skillRank}! Spotted that {pickedHerb} from fifty yards out and snagged it clean." },
+    { req = "pickedHerb", t = "Crossed {skillRank} Herbalism on a lovely patch of {pickedHerb} in {subzone}!" },
+    { req = "pickedHerb", t = "Herbalism {skillRank}! You never walk past {pickedHerb} without stopping to pick it." },
+    { req = "pickedHerb", t = "Reached {skillRank} Herbalism—that {pickedHerb} practically jumped straight into my pack!" },
+    { req = "pickedHerb", t = "Herbalism {skillRank}! Fresh {pickedHerb}, muddy boots, and a happy gatherer." },
+    { req = "pickedHerb", t = "Hit {skillRank} in Herbalism off {pickedHerb}! Somebody on the auction house is going to love this." },
+}
+
+-- Herbalism skill-up quips when the player ALSO has Alchemy (mentions the herb + a random potion/elixir/flask they can brew!)
+ns.HerbAlchemyQuips = {
+    { req = { "pickedHerb", "herbCraft" }, t = "Herbalism {skillRank}! Fresh {pickedHerb}—I can already see a crisp batch of {herbCraft} in my future!" },
+    { req = { "pickedHerb", "herbCraft" }, t = "Hit {skillRank} Herbalism picking {pickedHerb}! Straight into the mortar for some {herbCraft}." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Herbalism {skillRank}! Nothing beats plucking your own {pickedHerb} to brew {herbCraft}." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Just hit {skillRank} Herbalism on {pickedHerb}—time to fire up the vials and whip up {herbCraft}!" },
+    { req = { "pickedHerb", "herbCraft" }, t = "Herbalism {skillRank}! This {pickedHerb} is practically begging to become {herbCraft}." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Up to {skillRank} Herbalism! Pick {pickedHerb} now, bottle {herbCraft} later—the alchemist's circle of life." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Herbalism {skillRank}! One pristine {pickedHerb} closer to another fresh stack of {herbCraft}." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Crossed {skillRank} Herbalism off {pickedHerb}! My cauldron's already dreaming about {herbCraft}." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Herbalism {skillRank}! Self-sufficiency tastes sweet—fresh {pickedHerb} turning straight into {herbCraft}." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Hit {skillRank} in Herbalism picking {pickedHerb}! Who pays market prices for {herbCraft} when you can pick it yourself?" },
+    { req = { "pickedHerb", "herbCraft" }, t = "Herbalism {skillRank}! That {pickedHerb} is top-shelf—going to make an immaculate {herbCraft}." },
+    { req = { "pickedHerb", "herbCraft" }, t = "Reached {skillRank} Herbalism harvesting {pickedHerb}! Might brew a fresh {herbCraft} back at camp." },
+}
+
 -- 100 unique Mining skill-up quips
 ns.SkillQuips.MINING = {
     "Mining {skillRank}! Hear that crisp CLINK against rich rock?",
