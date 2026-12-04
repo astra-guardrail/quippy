@@ -1223,13 +1223,13 @@ function ns.IsSkillTriggerRank(skillName, rank)
     if ns.SkillMilestones[rank] == true then return true end
     local cat = ns.ResolveSkillCategory(skillName)
     local grp = ns.SkillCadenceGroup[cat] or "crafting"
-    -- High-rank combat skills (Weapons/Ranged/Wands/Defense >= 150) ding slowly, so celebrate every point!
-    if grp == "combat" and rank >= 150 then
-        return true
-    end
     local db = ns.EnsureDB()
     local step = (db.settings.skillSteps and db.settings.skillSteps[grp]) or ns.SkillTriggerStep[cat] or 20
     if step <= 0 then return false end -- 0 = Milestones Only
+    -- Celebrate every single point only in the final 10 points of combat skills (291-300+)
+    if grp == "combat" and rank >= 291 then
+        return true
+    end
     return (rank % step == 0)
 end
 
