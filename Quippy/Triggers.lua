@@ -140,10 +140,12 @@ local TRIGGER_LABELS = {
     skillup     = "Skill-Up",
     levelup     = "Level Up!",
     hearthstone = "Hearthstone",
+    travel      = "On the Road",
 }
 
 local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
+    { key = "travel",      label = "On the Road" },
     { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
     { key = "data",        label = "Career Story" },
@@ -172,6 +174,8 @@ local function generateLineForMode(mode)
         return ns.GenerateLevelUpLine(ns.lastDingLevel or UnitLevel("player"))
     elseif mode == "hearthstone" then
         return ns.GenerateHearthstoneLine()
+    elseif mode == "travel" then
+        return ns.GenerateTravelLine()
     elseif mode == "starter" then
         return ns.GenerateCampfireLine("starter")
     elseif mode == "data" then

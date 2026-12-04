@@ -1069,6 +1069,53 @@ function ns.GenerateHearthstoneLine()
     return ns.ApplyAttitudeTone(line or "The stone warms against my palm... it is time I returned home.", att), "hearthstone"
 end
 
+-- Detect current live travel state (taint-free & secret-safe)
+function ns.GetTravelState()
+    if UnitOnTaxi and UnitOnTaxi("player") then
+        return "flight"
+    end
+    local speed = 0
+    if GetUnitSpeed then
+        local ok, spd = pcall(GetUnitSpeed, "player")
+        if ok then speed = ns.SafeNum(spd, 0) end
+    end
+    if speed > 0.1 then
+        if IsMounted and IsMounted() then
+            return "riding"
+        end
+        return "running"
+    end
+    return nil
+end
+
+-- On-the-Road Travel RP quip generator (autorunning on foot, autoriding mounted, or flight path)
+function ns.GenerateTravelLine(forceKind)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local kind = forceKind or ns.GetTravelState()
+    if not kind then
+        kind = (IsMounted and IsMounted()) and "riding" or "running"
+    end
+
+    if att ~= "NEUTRAL" and kind ~= "flight" and math.random() < 0.70 then
+        local aKey = (kind == "riding") and "TRAVEL_RIDE" or "TRAVEL_RUN"
+        local aLine = pickAttitudePool(att, aKey, ctx)
+        if aLine then return aLine, "travel" end
+    end
+
+    local T = ns.TravelQuips or {}
+    local pool
+    if kind == "flight" then
+        pool = T.Flight
+    elseif kind == "riding" then
+        pool = T.Riding
+    else
+        pool = T.Running
+    end
+    local line = ns.PickTemplatedLine(pool, ctx)
+    return ns.ApplyAttitudeTone(line or "The road stretches long ahead, yet my stride holds steady.", att), "travel"
+end
+
 -- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
 function ns.GenerateArbitraryLine()
     local ctx = ns.BuildSpeechContext()
@@ -1218,6 +1265,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.HearthstoneByRace)
     total = total + countTbl(ns.HearthstoneByClass)
     total = total + countTbl(ns.AttitudeQuips)
+    total = total + countTbl(ns.TravelQuips)
     return total
 end
 
@@ -1247,9 +1295,31 @@ SlashCmdList["QUIP"] = function(msg)
 
     local db = ns.EnsureDB()
 
-    if cmd == "" or cmd == "random" or cmd == "any" then
+    if cmd == "" then
+        -- If you type plain `/quip` while autorunning, autoriding, or on a flight path, give a Travel quip!
+        local tState = ns.GetTravelState()
+        if tState then
+            local line = ns.GenerateTravelLine(tState)
+            ns.SpeakLine(line, true, "travel")
+        else
+            local line = ns.GenerateArbitraryLine()
+            ns.SpeakLine(line, true, "arbitrary")
+        end
+    elseif cmd == "random" or cmd == "any" then
         local line = ns.GenerateArbitraryLine()
         ns.SpeakLine(line, true, "arbitrary")
+    elseif cmd == "travel" or cmd == "road" or cmd == "autorun" then
+        local line = ns.GenerateTravelLine()
+        ns.SpeakLine(line, true, "travel")
+    elseif cmd == "run" or cmd == "running" or cmd == "walk" then
+        local line = ns.GenerateTravelLine("running")
+        ns.SpeakLine(line, true, "travel")
+    elseif cmd == "ride" or cmd == "riding" or cmd == "mount" then
+        local line = ns.GenerateTravelLine("riding")
+        ns.SpeakLine(line, true, "travel")
+    elseif cmd == "flight" or cmd == "fly" then
+        local line = ns.GenerateTravelLine("flight")
+        ns.SpeakLine(line, true, "travel")
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         if ns.ToggleOptionsPanel then ns.ToggleOptionsPanel() end
     elseif cmd == "campfire" or cmd == "fire" then
@@ -1339,7 +1409,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|skill <name> <rank>|ding <lvl>")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|run|ride|skill <name> <rank>|ding <lvl>")
         ns.Print("  /quip attitude [auto|neutral|orc|skyborne] - Open Attitude pane or switch voice for this character")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
     end
