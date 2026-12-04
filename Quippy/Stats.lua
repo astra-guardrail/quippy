@@ -176,24 +176,37 @@ function ns.FindPartyMemberName()
     return candidates[math.random(1, #candidates)]
 end
 
--- Check whether the current character knows Alchemy (taint-free & secret-safe)
-function ns.PlayerHasAlchemy()
+-- Return the character's current Alchemy skill rank (0 if not learned; taint-free & secret-safe)
+function ns.GetPlayerAlchemyRank()
     if GetProfessions and GetProfessionInfo then
         local p1, p2 = GetProfessions()
         for _, idx in ipairs({ p1, p2 }) do
             if idx then
-                local pname = GetProfessionInfo(idx)
+                local pname, _, skillLevel = GetProfessionInfo(idx)
                 if not ns.IsSecret(pname) and type(pname) == "string" and pname:lower() == "alchemy" then
-                    return true
+                    return math.max(1, ns.SafeNum(skillLevel, 1))
                 end
+            end
+        end
+    end
+    if GetNumSkillLines and GetSkillLineInfo then
+        local n = ns.SafeNum(GetNumSkillLines(), 0)
+        for i = 1, n do
+            local sName, isHeader, _, sRank = GetSkillLineInfo(i)
+            if not isHeader and not ns.IsSecret(sName) and type(sName) == "string" and sName:lower() == "alchemy" then
+                return math.max(1, ns.SafeNum(sRank, 1))
             end
         end
     end
     local _, stats = ns.EnsureDB()
     if stats.skills and stats.skills["Alchemy"] and stats.skills["Alchemy"] > 0 then
-        return true
+        return stats.skills["Alchemy"]
     end
-    return false
+    return 0
+end
+
+function ns.PlayerHasAlchemy()
+    return ns.GetPlayerAlchemyRank() > 0
 end
 
 -- Build the unified template context for speech rendering
@@ -245,10 +258,21 @@ function ns.BuildSpeechContext()
     local herbCraft = ""
     if stats.lastHerbPicked and stats.lastHerbPicked ~= "" and (time() - (stats.lastHerbPickedAt or 0)) <= 12 then
         pickedHerb = stats.lastHerbPicked
-        if ns.PlayerHasAlchemy() and ns.HerbAlchemyUses and ns.HerbAlchemyUses[pickedHerb] then
+        local alchRank = ns.GetPlayerAlchemyRank()
+        if alchRank > 0 and ns.HerbAlchemyUses and ns.HerbAlchemyUses[pickedHerb] then
             local uses = ns.HerbAlchemyUses[pickedHerb]
-            if #uses > 0 then
-                herbCraft = uses[math.random(1, #uses)]
+            local eligible = {}
+            for _, entry in ipairs(uses) do
+                if type(entry) == "table" then
+                    if alchRank >= (entry.min or 1) then
+                        eligible[#eligible + 1] = entry.name
+                    end
+                elseif type(entry) == "string" then
+                    eligible[#eligible + 1] = entry
+                end
+            end
+            if #eligible > 0 then
+                herbCraft = eligible[math.random(1, #eligible)]
             end
         end
     end
