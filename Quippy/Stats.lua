@@ -87,12 +87,24 @@ local function inc(stats, field, amount)
     stats[field] = (stats[field] or 0) + (amount or 1)
 end
 
+-- Internal/non-spell dummy casts excluded from spellCounts / topSpell
+local IGNORED_SPELLS = {
+    ["LOGINEFFECT"] = true,
+    ["Opening - No Text"] = true,
+    ["Opening"] = true,
+    ["Food"] = true,
+    ["Drink"] = true,
+    ["Nutritious Food"] = true,
+    ["Refreshment"] = true,
+    ["Food & Drink"] = true,
+}
+
 -- Helper to find the key with the highest count in a map
-local function topEntry(map)
+local function topEntry(map, ignoreSet)
     local bestK, bestV = "", 0
     if not map then return bestK, bestV end
     for k, v in pairs(map) do
-        if type(v) == "number" and v > bestV then
+        if type(v) == "number" and v > bestV and (not ignoreSet or not ignoreSet[k]) then
             bestK, bestV = k, v
         end
     end
@@ -227,7 +239,7 @@ function ns.BuildSpeechContext()
     local zone, subzone, zoneKey, dungeonKey, dungeonName = ns.ResolveZoneInfo()
 
     local topMob, topMobCount = topEntry(stats.mobKills)
-    local topSpell, topSpellCount = topEntry(stats.spellCounts)
+    local topSpell, topSpellCount = topEntry(stats.spellCounts, IGNORED_SPELLS)
     local favZone, favZoneVisits = topEntry(stats.zonesVisited)
     local uniqueZones = mapSize(stats.zonesVisited)
 
@@ -484,15 +496,42 @@ local function recordKill(mobName)
     end
 end
 
--- 1. XP Kills (reliable even under Forever combat log restrictions!)
+-- 1. XP Kills + Gray/Max-Level Hostile Deaths (taint-free & deduplicated!)
+local inCombatNow = false
+local lastCombatEndAt = 0
+local lastXpKillMob = ""
+local lastXpKillAt = 0
+
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    inCombatNow = true
+end)
+
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    inCombatNow = false
+    lastCombatEndAt = GetTime and GetTime() or time()
+end)
+
 ns.RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN", function(_, msg)
     if ns.IsSecret(msg) or type(msg) ~= "string" then return end
     local mob, xp = msg:match("^(.+) dies, you gain (%d+) experience")
     if mob then
+        lastXpKillMob = mob
+        lastXpKillAt = GetTime and GetTime() or time()
         recordKill(mob)
         local _, stats = ns.EnsureDB()
         inc(stats, "xpGained", tonumber(xp) or 0)
     end
+end)
+
+-- Catch gray-mob and level-60 kills that yield 0 XP (only while in combat or within 3s of combat)
+ns.RegisterEvent("CHAT_MSG_COMBAT_HOSTILE_DEATH", function(_, msg)
+    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+    local mob = msg:match("^(.+) dies%.$")
+    if not mob or mob == "" then return end
+    local now = GetTime and GetTime() or time()
+    if not inCombatNow and (now - lastCombatEndAt) > 3.0 then return end
+    if mob == lastXpKillMob and (now - lastXpKillAt) <= 1.5 then return end
+    recordKill(mob)
 end)
 
 -- 2. Deaths & Resurrections
@@ -524,7 +563,6 @@ ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if id <= 0 then return end
 
     local _, stats = ns.EnsureDB()
-    inc(stats, "spellsCast", 1)
 
     local sName = ""
     if C_Spell and C_Spell.GetSpellName then
@@ -534,7 +572,10 @@ ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     end
 
     if sName ~= "" then
-        stats.spellCounts[sName] = (stats.spellCounts[sName] or 0) + 1
+        if not IGNORED_SPELLS[sName] then
+            inc(stats, "spellsCast", 1)
+            stats.spellCounts[sName] = (stats.spellCounts[sName] or 0) + 1
+        end
         local low = sName:lower()
 
         if id == 20577 or low == "cannibalize" then inc(stats, "cannibalizes", 1)
@@ -564,31 +605,46 @@ end)
 
 -- 5. (Combat log events intentionally omitted on WoW Forever 16001 to stay 100% taint-free)
 
--- 6. Loot & Crafts
+-- 6. Loot & Crafts (handles both hex |cXXXXXXXX and modern named |cnIQ#: links on WoW Forever 16001)
 ns.RegisterEvent("CHAT_MSG_LOOT", function(_, msg)
     if ns.IsSecret(msg) or type(msg) ~= "string" then return end
-    local link = msg:match("(|c%x+|Hitem:[^|]+|h%[[^%]]+%]|h|r)")
-    if not link then return end
-    local qty = tonumber(msg:match("|h|r%s*x(%d+)")) or 1
-    local itemName = link:match("%[(.-)%]") or ""
+    local itemIDStr, itemName = msg:match("|Hitem:(%d+)[^|]*|h%[([^%]]+)%]|h")
+    if not itemName or itemName == "" then return end
+    local itemID = tonumber(itemIDStr) or 0
+    local qty = tonumber(msg:match("|h|r%s*x(%d+)")) or tonumber(msg:match("|h%s*x(%d+)")) or 1
     local _, stats = ns.EnsureDB()
 
-    if msg:find("^You create:") then
+    if msg:find("^You create") then
         inc(stats, "itemsCrafted", qty)
-        if itemName ~= "" then stats.lastCrafted = itemName end
-    elseif msg:find("^You receive loot:") then
+        stats.lastCrafted = itemName
+    elseif msg:find("^You receive loot:") or msg:find("^You receive item:") then
         inc(stats, "itemsLooted", qty)
-        if itemName ~= "" and ns.HerbAlchemyUses and ns.HerbAlchemyUses[itemName] then
+        if ns.HerbAlchemyUses and ns.HerbAlchemyUses[itemName] then
             stats.lastHerbPicked = itemName
             stats.lastHerbPickedAt = time()
         end
-        local color = link:match("^|c(%x%x%x%x%x%x%x%x)")
-        if color then
-            local c = color:lower()
-            if c == "ff9d9d9d" then inc(stats, "grayLooted", qty)
-            elseif c == "ff1eff00" then inc(stats, "greenLooted", qty)
-            elseif c == "ff0070dd" then inc(stats, "blueLooted", qty)
-            elseif c == "ffa335ee" then inc(stats, "epicLooted", qty)
+        local quality = nil
+        if itemID > 0 and C_Item and C_Item.GetItemQualityByID then
+            quality = ns.SafeNum(C_Item.GetItemQualityByID(itemID), -1)
+            if quality < 0 then quality = nil end
+        end
+        if quality == nil then
+            local iq = msg:match("|cnIQ(%d+):")
+            if iq then quality = tonumber(iq) end
+        end
+        if quality == 0 then inc(stats, "grayLooted", qty)
+        elseif quality == 2 then inc(stats, "greenLooted", qty)
+        elseif quality == 3 then inc(stats, "blueLooted", qty)
+        elseif quality == 4 then inc(stats, "epicLooted", qty)
+        else
+            local color = msg:match("|c(%x%x%x%x%x%x%x%x)|Hitem:")
+            if color then
+                local c = color:lower()
+                if c == "ff9d9d9d" then inc(stats, "grayLooted", qty)
+                elseif c == "ff1eff00" then inc(stats, "greenLooted", qty)
+                elseif c == "ff0070dd" then inc(stats, "blueLooted", qty)
+                elseif c == "ffa335ee" then inc(stats, "epicLooted", qty)
+                end
             end
         end
     end
