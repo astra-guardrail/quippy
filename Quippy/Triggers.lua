@@ -816,11 +816,23 @@ local function buildOptionsContents(parent, isStandalone)
         return cb
     end
 
-    -- Master toggle
+    -- Master toggle + Attitude button (opens dedicated per-character Attitude pane)
     addCheckbox("Enable automatic Quippy prompts",
         function() return ns.EnsureDB().settings.enabled end,
         function(v) ns.EnsureDB().settings.enabled = v end,
         leftX, y)
+
+    local attBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    attBtn:SetSize(166, 24)
+    attBtn:SetPoint("TOPLEFT", leftX + 236, y)
+    attBtn:SetScript("OnClick", function()
+        if ns.ToggleAttitudePanel then
+            ns.ToggleAttitudePanel()
+        end
+    end)
+    refreshFns[#refreshFns + 1] = function()
+        attBtn:SetText("Attitude: " .. ns.GetAttitudeDisplayLabel())
+    end
     y = y - 34
 
     -- Output Channel selector
@@ -1021,6 +1033,174 @@ local function ensureOptionsFrame()
     return f
 end
 
+local blizzOptionsPanel = nil
+local attitudeFrame = nil
+
+function ns.RefreshOptionsPanels()
+    if optionsFrame and optionsFrame.Refresh then
+        optionsFrame.Refresh()
+    end
+    if blizzOptionsPanel and blizzOptionsPanel.Refresh then
+        blizzOptionsPanel.Refresh()
+    end
+    if attitudeFrame and attitudeFrame.Refresh then
+        attitudeFrame.Refresh()
+    end
+end
+
+-- Dedicated per-character Attitude selection pane
+local function ensureAttitudeFrame()
+    if attitudeFrame then return attitudeFrame end
+
+    local f = CreateFrame("Frame", "QuippyAttitudeFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(460, 412)
+    f:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    if f.TitleText then
+        f.TitleText:SetText("Quippy Attitude")
+    end
+    table.insert(UISpecialFrames, "QuippyAttitudeFrame")
+
+    local leftX = 18
+    local y = -36
+
+    local heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    heading:SetPoint("TOPLEFT", leftX, y)
+    heading:SetText("Character Attitude")
+    y = y - 20
+
+    local charSub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    charSub:SetPoint("TOPLEFT", leftX, y)
+    charSub:SetTextColor(0.75, 0.78, 0.84)
+    y = y - 24
+
+    local cards = {}
+    for _, key in ipairs(ns.ATTITUDE_ORDER) do
+        local meta = ns.ATTITUDE_META[key]
+        local card = CreateFrame("Button", nil, f, "BackdropTemplate")
+        card:SetSize(424, 68)
+        card:SetPoint("TOPLEFT", leftX, y)
+        card:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+
+        local nameTxt = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        nameTxt:SetPoint("TOPLEFT", 12, -8)
+        card.nameTxt = nameTxt
+
+        local badgeTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        badgeTxt:SetPoint("TOPRIGHT", -12, -9)
+        card.badgeTxt = badgeTxt
+
+        local descTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        descTxt:SetPoint("TOPLEFT", 12, -25)
+        descTxt:SetWidth(400)
+        descTxt:SetJustifyH("LEFT")
+        descTxt:SetTextColor(0.84, 0.86, 0.90)
+        descTxt:SetText(meta.desc)
+
+        local exTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        exTxt:SetPoint("TOPLEFT", 12, -48)
+        exTxt:SetWidth(400)
+        exTxt:SetJustifyH("LEFT")
+        exTxt:SetTextColor(0.95, 0.82, 0.48)
+        exTxt:SetText(meta.example)
+        card.exTxt = exTxt
+
+        card:SetScript("OnClick", function()
+            ns.SetCharAttitude(key)
+            ns.RefreshOptionsPanels()
+            ns.Print("Attitude for this character set to: |cffffffff" .. ns.GetAttitudeDisplayLabel() .. "|r")
+        end)
+        card:SetScript("OnEnter", function(self)
+            if ns.GetCharAttitude() ~= key then
+                self:SetBackdropColor(0.14, 0.14, 0.18, 0.95)
+            end
+        end)
+        card:SetScript("OnLeave", function(self)
+            if ns.GetCharAttitude() ~= key then
+                self:SetBackdropColor(0.08, 0.08, 0.11, 0.90)
+            end
+        end)
+
+        cards[key] = card
+        y = y - 74
+    end
+
+    local previewBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    previewBtn:SetSize(150, 24)
+    previewBtn:SetPoint("BOTTOMLEFT", leftX, 14)
+    previewBtn:SetText("Preview Attitude Quip")
+    previewBtn:SetScript("OnClick", function()
+        local line = ns.GenerateSkillUpLine("Herbalism", 70)
+        showToast(line, "skillup")
+    end)
+
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    closeBtn:SetSize(84, 24)
+    closeBtn:SetPoint("BOTTOMRIGHT", -18, 14)
+    closeBtn:SetText("Done")
+    closeBtn:SetScript("OnClick", function() f:Hide() end)
+
+    f.Refresh = function()
+        local pName = ns.SafeStr(UnitName("player"), "Adventurer")
+        local rLoc, rFile = UnitRace("player")
+        rLoc = ns.SafeStr(rLoc, "Unknown")
+        rFile = ns.SafeStr(rFile, "")
+        local autoTarget = ns.GetAutoAttitudeForRace(rFile, rLoc)
+        local autoLbl = (ns.ATTITUDE_META[autoTarget] and ns.ATTITUDE_META[autoTarget].label) or "Neutral"
+        charSub:SetText(string.format("Saved per character for %s (%s)  |  Active: %s", pName, rLoc, ns.GetAttitudeDisplayLabel()))
+
+        local cur = ns.GetCharAttitude()
+        for _, key in ipairs(ns.ATTITUDE_ORDER) do
+            local card = cards[key]
+            local meta = ns.ATTITUDE_META[key]
+            local selected = (cur == key)
+            local title = meta.label
+            if key == "AUTO" then
+                title = "Auto (Race)  —  currently " .. autoLbl
+            end
+            card.nameTxt:SetText(title)
+            if selected then
+                card:SetBackdropColor(0.20, 0.15, 0.06, 0.96)
+                card:SetBackdropBorderColor(0.95, 0.72, 0.22, 1)
+                card.nameTxt:SetTextColor(1.0, 0.85, 0.35)
+                card.badgeTxt:SetText("|cff10b981ACTIVE|r")
+            else
+                card:SetBackdropColor(0.08, 0.08, 0.11, 0.90)
+                card:SetBackdropBorderColor(0.32, 0.34, 0.40, 0.85)
+                card.nameTxt:SetTextColor(0.90, 0.90, 0.92)
+                card.badgeTxt:SetText("")
+            end
+        end
+    end
+
+    f:SetScript("OnShow", function(self)
+        if self.Refresh then self.Refresh() end
+    end)
+    f:Hide()
+    attitudeFrame = f
+    return f
+end
+
+function ns.ToggleAttitudePanel()
+    local f = ensureAttitudeFrame()
+    if f:IsShown() then
+        f:Hide()
+    else
+        f:Show()
+    end
+end
+
 function ns.ToggleOptionsPanel()
     local f = ensureOptionsFrame()
     if f:IsShown() then
@@ -1041,6 +1221,7 @@ local function registerBlizzardOptions()
     local category = Settings.RegisterCanvasLayoutCategory(panel, "Quippy")
     Settings.RegisterAddOnCategory(category)
     ns.SettingsCategoryID = category:GetID()
+    blizzOptionsPanel = panel
 end
 
 -- Startup status

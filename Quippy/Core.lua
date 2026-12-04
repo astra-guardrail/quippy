@@ -116,7 +116,185 @@ function ns.EnsureDB()
     if not QuippyDB.chars[key] then
         QuippyDB.chars[key] = ns.NewCareerRecord()
     end
+    if not QuippyDB.chars[key].attitude then
+        QuippyDB.chars[key].attitude = "AUTO"
+    end
     return QuippyDB, QuippyDB.chars[key]
+end
+
+-- =========================================================================
+-- SELECTABLE PER-CHARACTER ATTITUDES (Auto (Race), Neutral, Orc, Skyborne)
+-- =========================================================================
+
+ns.ATTITUDE_ORDER = { "AUTO", "NEUTRAL", "ORC", "SKYBORNE" }
+ns.ATTITUDE_META = {
+    AUTO = {
+        label = "Auto (Race)",
+        desc = "Automatically matches your character's race voice (or Neutral if no custom race attitude applies).",
+        example = "Matches Orc -> Orc, Skyborne -> Skyborne, others -> Neutral.",
+    },
+    NEUTRAL = {
+        label = "Neutral",
+        desc = "Standard grounded, in-character Azerothian roleplay voice.",
+        example = '"My hands have grown steady enough at last to seek out Briarthorn. (Herbalism 70)"',
+    },
+    ORC = {
+        label = "Orc",
+        desc = "Lovably dim and blunt. Short sentences, simple words, readable phonetic spelling.",
+        example = '"Dat\'s Briarthorn? It pokes. Me pick it anyway. (Herbalism 70)"',
+    },
+    SKYBORNE = {
+        label = "Skyborne",
+        desc = "Haughty and pretentious. Polished, overly grand language for mundane tasks.",
+        example = '"Briarthorn at last. How fortunate for the shrub to be gathered by someone of taste. (Herbalism 70)"',
+    },
+}
+
+function ns.GetAutoAttitudeForRace(raceFile, raceLoc)
+    local rf = (raceFile or ""):lower()
+    local rl = (raceLoc or ""):lower()
+    if rf:find("orc", 1, true) or rl:find("orc", 1, true) then
+        return "ORC"
+    end
+    if rf:find("skyborne", 1, true) or rl:find("skyborne", 1, true) or rf:find("highborne", 1, true) or rl:find("highborne", 1, true) then
+        return "SKYBORNE"
+    end
+    return "NEUTRAL"
+end
+
+function ns.GetCharAttitude()
+    local _, ch = ns.EnsureDB()
+    local a = (ch and ch.attitude) or "AUTO"
+    if not ns.ATTITUDE_META[a] then a = "AUTO" end
+    return a
+end
+
+function ns.SetCharAttitude(att)
+    att = (att or "AUTO"):upper()
+    if not ns.ATTITUDE_META[att] then return false end
+    local _, ch = ns.EnsureDB()
+    ch.attitude = att
+    return true
+end
+
+function ns.GetEffectiveAttitude(ctx)
+    local setting = ns.GetCharAttitude()
+    if setting ~= "AUTO" then return setting end
+    local rf = ctx and ctx.raceFile
+    local rl = ctx and ctx.tokens and ctx.tokens.race
+    if not rf then
+        local rLoc, rFile = UnitRace("player")
+        rf = ns.SafeStr(rFile, "")
+        rl = ns.SafeStr(rLoc, "")
+    end
+    return ns.GetAutoAttitudeForRace(rf, rl)
+end
+
+function ns.GetAttitudeDisplayLabel()
+    local setting = ns.GetCharAttitude()
+    if setting == "AUTO" then
+        local eff = ns.GetEffectiveAttitude()
+        local effLbl = (ns.ATTITUDE_META[eff] and ns.ATTITUDE_META[eff].label) or "Neutral"
+        return "Auto (" .. effLbl .. ")"
+    end
+    return (ns.ATTITUDE_META[setting] and ns.ATTITUDE_META[setting].label) or "Neutral"
+end
+
+-- Restyle any fallback/neutral line into the chosen attitude while preserving factual details & trailing (stats)
+local function preserveCaseSub(text, fromWord, toWord)
+    text = text:gsub("(%f[%a])" .. fromWord .. "(%f[%A])", "%1" .. toWord .. "%2")
+    local capFrom = fromWord:sub(1, 1):upper() .. fromWord:sub(2)
+    local capTo = toWord:sub(1, 1):upper() .. toWord:sub(2)
+    text = text:gsub("(%f[%a])" .. capFrom .. "(%f[%A])", "%1" .. capTo .. "%2")
+    return text
+end
+
+function ns.ApplyAttitudeTone(line, attitude)
+    if not line or line == "" or not attitude or attitude == "NEUTRAL" then
+        return line
+    end
+
+    -- Split off any trailing parenthetical stat like " (Herbalism 70)" so factual stats remain untouched
+    local body, statTail = line:match("^(.-)(%s*%([^()]+%))$")
+    if not body then
+        body, statTail = line, ""
+    end
+
+    if attitude == "ORC" then
+        local s = body
+        local swaps = {
+            { "nothing", "nuttin'" },
+            { "something", "somethin'" },
+            { "going to", "gonna" },
+            { "want to", "wanna" },
+            { "this", "dis" },
+            { "that", "dat" },
+            { "these", "dese" },
+            { "those", "dose" },
+            { "they", "dey" },
+            { "them", "dem" },
+            { "there", "dere" },
+            { "their", "deir" },
+            { "the", "da" },
+            { "with", "wit" },
+            { "your", "ya" },
+            { "my", "me" },
+        }
+        for _, pair in ipairs(swaps) do
+            s = preserveCaseSub(s, pair[1], pair[2])
+        end
+        s = s:gsub("(%f[%a])I(%f[%A])", "%1Me%2")
+        s = s:gsub("Me am ", "Me ")
+        s = s:gsub("Me have ", "Me got ")
+        s = s:gsub("ing(%f[%A])", "in'%1")
+        return s .. statTail
+    elseif attitude == "SKYBORNE" then
+        local s = body
+        local isQuestion = s:sub(-1) == "?"
+        if not isQuestion then
+            local openers = { "Naturally, ", "Really, ", "How quaint—", "At long last, ", "Do observe: " }
+            -- Only prepend an opener if the line doesn't already start with one of these
+            local low = s:lower()
+            if not (low:find("^naturally") or low:find("^really") or low:find("^how ") or low:find("^at long last") or low:find("^do ")) then
+                local op = openers[math.random(1, #openers)]
+                -- Lowercase the original first letter unless it looks like a proper noun / "I"
+                local firstWord = s:match("^(%a+)")
+                if firstWord and firstWord ~= "I" and firstWord:sub(1, 1) == firstWord:sub(1, 1):upper() and firstWord:sub(2, 2) == firstWord:sub(2, 2):lower() then
+                    local lowerOk = {
+                        ["a"] = true, ["an"] = true, ["the"] = true, ["my"] = true, ["one"] = true, ["every"] = true,
+                        ["even"] = true, ["few"] = true, ["good"] = true, ["not"] = true, ["no"] = true, ["some"] = true,
+                        ["this"] = true, ["that"] = true, ["these"] = true, ["nothing"] = true, ["practice"] = true,
+                        ["there"] = true, ["another"] = true, ["just"] = true, ["all"] = true, ["still"] = true,
+                    }
+                    if lowerOk[firstWord:lower()] and op:sub(-2) ~= ": " and op:sub(-3) ~= "—" then
+                        s = s:sub(1, 1):lower() .. s:sub(2)
+                    end
+                end
+                s = op .. s
+            end
+        else
+            local qOpeners = { "Pray tell—", "Tell me, ", "Out of idle curiosity, " }
+            local op = qOpeners[math.random(1, #qOpeners)]
+            local firstWord = s:match("^(%a+)")
+            if firstWord and firstWord ~= "I" and firstWord:sub(1, 1) == firstWord:sub(1, 1):upper() and firstWord:sub(2, 2) == firstWord:sub(2, 2):lower() then
+                local lowerOk = { ["what"] = true, ["which"] = true, ["who"] = true, ["where"] = true, ["when"] = true, ["why"] = true, ["how"] = true, ["do"] = true, ["does"] = true, ["did"] = true, ["have"] = true, ["has"] = true, ["would"] = true, ["could"] = true, ["ever"] = true, ["is"] = true, ["are"] = true, ["if"] = true }
+                if lowerOk[firstWord:lower()] then
+                    s = s:sub(1, 1):lower() .. s:sub(2)
+                end
+            end
+            s = op .. s
+        end
+        return s .. statTail
+    end
+
+    return line
+end
+
+local function pickAttitudePool(att, poolKey, ctx)
+    if not att or att == "NEUTRAL" then return nil end
+    local A = ns.AttitudeQuips and ns.AttitudeQuips[att]
+    if not A or not A[poolKey] then return nil end
+    return ns.PickTemplatedLine(A[poolKey], ctx)
 end
 
 -- Anti-repeat ring buffer (remembers last 60 spoken lines this session)
@@ -244,6 +422,11 @@ end
 --   20% General fireside RP / campfire lore / tall tales
 function ns.GenerateCampfireLine(forceCategory)
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    if att ~= "NEUTRAL" and not forceCategory and math.random() < 0.70 then
+        local aLine = pickAttitudePool(att, "CAMPFIRE", ctx)
+        if aLine then return aLine, "campfire" end
+    end
     local roll = math.random()
     local category = forceCategory
 
@@ -279,7 +462,7 @@ function ns.GenerateCampfireLine(forceCategory)
         line = ns.PickConversationStarter(ctx) or ns.PickRandom(ns.FiresideLines) or "Nothing beats a warm fire after a long road."
     end
 
-    return line, category
+    return ns.ApplyAttitudeTone(line, att), category
 end
 
 -- Helper: roll a Party Member or Nearby Mob eat/drink template; if unqualified, reroll cleanly
@@ -308,13 +491,24 @@ end
 --   25% Culinary & XP-feast RP lines (race/class/general)
 function ns.GenerateFoodLine()
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    if att ~= "NEUTRAL" then
+        if math.random() < 0.25 then
+            local aItem = pickAttitudePool(att, "FOOD_ITEM", ctx)
+            if aItem then return aItem, "food_item" end
+        end
+        if math.random() < 0.70 then
+            local aFood = pickAttitudePool(att, "FOOD", ctx)
+            if aFood then return aFood, "food_rp" end
+        end
+    end
     local F = ns.FoodLines
-    if not F then return "Good food, good company, and a sharper mind for the hunt." end
+    if not F then return ns.ApplyAttitudeTone("Good food, good company, and a sharper mind for the road.", att) end
 
     -- 10% draw: insert the exact consumed food item name if accurately known
     if math.random() < 0.10 and F.ItemTemplates then
         local itemLine = ns.PickTemplatedLine(F.ItemTemplates, ctx)
-        if itemLine then return itemLine, "food_item" end
+        if itemLine then return ns.ApplyAttitudeTone(itemLine, att), "food_item" end
     end
 
     local roll = math.random()
@@ -352,7 +546,7 @@ function ns.GenerateFoodLine()
     if not line then
         line = ns.PickRandom(F.RP) or ns.PickRandom(F.Starters) or "Nothing fuels an adventurer like a proper meal."
     end
-    return line, cat
+    return ns.ApplyAttitudeTone(line, att), cat
 end
 
 -- General Eating / Drinking anything line picker (from Data_EatDrink.lua)
@@ -362,15 +556,20 @@ end
 -- kind = "eat", "drink", or nil (either)
 function ns.GenerateEatDrinkLine(kind)
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    if att ~= "NEUTRAL" and math.random() < 0.70 then
+        local aLine = pickAttitudePool(att, (kind == "drink") and "DRINK" or "EAT", ctx)
+        if aLine then return aLine, kind or "eatdrink" end
+    end
     local E = ns.EatDrinkLines
-    if not E then return "Quick refreshment break—back in a moment!" end
+    if not E then return ns.ApplyAttitudeTone("Quick refreshment break—back in a moment!", att) end
 
     -- 10% draw: insert exact consumed food or drink item name if accurately known
     if math.random() < 0.10 then
         local itemPool = (kind == "drink") and E.DrinkItemTemplates or E.EatItemTemplates
         if itemPool then
             local itemLine = ns.PickTemplatedLine(itemPool, ctx)
-            if itemLine then return itemLine, "eatdrink_item" end
+            if itemLine then return ns.ApplyAttitudeTone(itemLine, att), "eatdrink_item" end
         end
     end
 
@@ -378,29 +577,34 @@ function ns.GenerateEatDrinkLine(kind)
     if math.random() < 0.25 then
         if math.random() < 0.20 then
             local ctxLine = tryRollPartyOrMobEatDrink(kind or "eat", ctx)
-            if ctxLine then return ctxLine, "eatdrink_context" end
+            if ctxLine then return ns.ApplyAttitudeTone(ctxLine, att), "eatdrink_context" end
         end
         local tpl = ns.PickTemplatedLine(E.Templates, ctx)
-        if tpl then return tpl, "eatdrink_data" end
+        if tpl then return ns.ApplyAttitudeTone(tpl, att), "eatdrink_data" end
     end
 
     if kind == "drink" then
-        return ns.PickTemplatedLine(E.Drink, ctx) or ns.PickTemplatedLine(E.Eat, ctx), "drink"
+        return ns.ApplyAttitudeTone(ns.PickTemplatedLine(E.Drink, ctx) or ns.PickTemplatedLine(E.Eat, ctx), att), "drink"
     elseif kind == "eat" then
-        return ns.PickTemplatedLine(E.Eat, ctx) or ns.PickTemplatedLine(E.Drink, ctx), "eat"
+        return ns.ApplyAttitudeTone(ns.PickTemplatedLine(E.Eat, ctx) or ns.PickTemplatedLine(E.Drink, ctx), att), "eat"
     end
 
     local pool = {}
     for _, v in ipairs(E.Eat or {}) do pool[#pool + 1] = v end
     for _, v in ipairs(E.Drink or {}) do pool[#pool + 1] = v end
-    return ns.PickTemplatedLine(pool, ctx) or "Taking a quick bite and sip.", "eatdrink"
+    return ns.ApplyAttitudeTone(ns.PickTemplatedLine(pool, ctx) or "Taking a quick bite and sip.", att), "eatdrink"
 end
 
 -- Polymorph quip picker (from Data_Polymorph.lua — 30 lines)
 function ns.GeneratePolymorphLine()
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    if att ~= "NEUTRAL" and math.random() < 0.75 then
+        local aLine = pickAttitudePool(att, "POLYMORPH", ctx)
+        if aLine then return aLine, "polymorph" end
+    end
     local P = ns.PolymorphLines
-    if not P or #P == 0 then return "Sheeping this one—hands off the wool!", "polymorph" end
+    if not P or #P == 0 then return ns.ApplyAttitudeTone("Sheeping this one—hands off the wool!", att), "polymorph" end
     local eligible = {}
     for i = 1, #P do
         local rendered = ns.RenderTemplate(P[i], ctx)
@@ -408,7 +612,7 @@ function ns.GeneratePolymorphLine()
             eligible[#eligible + 1] = rendered
         end
     end
-    return ns.PickRandom(eligible) or "Sheeping this one—hands off the wool!", "polymorph"
+    return ns.ApplyAttitudeTone(ns.PickRandom(eligible) or "Sheeping this one—hands off the wool!", att), "polymorph"
 end
 
 -- Map any WoW Forever skill name to its quip category key
@@ -775,6 +979,7 @@ end
 -- Level-Up ("Ding!") quip generator (uses iconic milestone lines on 6, 10, 20, 30, 40, 50, 60!)
 function ns.GenerateLevelUpLine(newLevel)
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
     if newLevel and tonumber(newLevel) then
         local lvl = tonumber(newLevel)
         ctx.raw.level = lvl
@@ -791,14 +996,19 @@ function ns.GenerateLevelUpLine(newLevel)
     ns.lastDingLevel = lvl
     -- Mages hitting level 6 unlock Comprehension in WoW Forever!
     if lvl == 6 and ctx.classFile == "MAGE" and math.random() < 0.70 then
-        return "The hidden ciphers of the arcane suddenly fall into place before my eyes—at last I can decipher the mysterious scrolls of Azeroth. (Level 6)", "levelup"
+        return ns.ApplyAttitudeTone("The hidden ciphers of the arcane suddenly fall into place before my eyes—at last I can decipher the mysterious scrolls of Azeroth. (Level 6)", att), "levelup"
     end
     -- Always prioritize exact iconic milestones (10, 20, 30, 40, 50, 59, 60; 70% chance on 6)
     if ns.LevelUpMilestones and ns.LevelUpMilestones[lvl] then
         if lvl ~= 6 or math.random() < 0.70 then
             local mLine = ns.PickTemplatedLine(ns.LevelUpMilestones[lvl], ctx)
-            if mLine then return mLine, "levelup" end
+            if mLine then return ns.ApplyAttitudeTone(mLine, att), "levelup" end
         end
+    end
+
+    if att ~= "NEUTRAL" and math.random() < 0.75 then
+        local aLine = pickAttitudePool(att, "LEVELUP", ctx)
+        if aLine then return aLine, "levelup" end
     end
 
     local pool = {}
@@ -811,7 +1021,7 @@ function ns.GenerateLevelUpLine(newLevel)
         end
     end
     local line = ns.PickTemplatedLine(pool, ctx)
-    return line or string.format("A surge of quiet strength settles over me—the road ahead feels clearer. (Level %s)", ctx.tokens.level), "levelup"
+    return ns.ApplyAttitudeTone(line or string.format("A surge of quiet strength settles over me—the road ahead feels clearer. (Level %s)", ctx.tokens.level), att), "levelup"
 end
 
 -- Hearthstone / Astral Recall RP quip generator:
@@ -819,10 +1029,22 @@ end
 --   70% of the time (or when bind location is unavailable), draws from 20 standard + 10 race + 10 class RP lines.
 function ns.GenerateHearthstoneLine()
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
 
-    if ctx.raw.hearthDest and ctx.raw.hearthDest ~= "" and ns.HearthstoneWithDest and math.random() < 0.30 then
-        local destLine = ns.PickTemplatedLine(ns.HearthstoneWithDest, ctx)
-        if destLine then return destLine, "hearthstone" end
+    if ctx.raw.hearthDest and ctx.raw.hearthDest ~= "" and math.random() < 0.30 then
+        if att ~= "NEUTRAL" then
+            local aDest = pickAttitudePool(att, "HEARTHSTONE_DEST", ctx)
+            if aDest then return aDest, "hearthstone" end
+        end
+        if ns.HearthstoneWithDest then
+            local destLine = ns.PickTemplatedLine(ns.HearthstoneWithDest, ctx)
+            if destLine then return ns.ApplyAttitudeTone(destLine, att), "hearthstone" end
+        end
+    end
+
+    if att ~= "NEUTRAL" and math.random() < 0.75 then
+        local aLine = pickAttitudePool(att, "HEARTHSTONE", ctx)
+        if aLine then return aLine, "hearthstone" end
     end
 
     local pool = {}
@@ -831,6 +1053,7 @@ function ns.GenerateHearthstoneLine()
     end
     local rKey = ctx.raceFile
     if rKey == "Undead" then rKey = "Scourge" end
+    if rKey and rKey:lower():find("skyborne", 1, true) then rKey = "Skyborne" end
     if ns.HearthstoneByRace and ns.HearthstoneByRace[rKey] then
         for _, v in ipairs(ns.HearthstoneByRace[rKey]) do
             pool[#pool + 1] = v
@@ -843,7 +1066,7 @@ function ns.GenerateHearthstoneLine()
     end
 
     local line = ns.PickTemplatedLine(pool, ctx)
-    return line or "The stone warms against my palm... it is time I returned home.", "hearthstone"
+    return ns.ApplyAttitudeTone(line or "The stone warms against my palm... it is time I returned home.", att), "hearthstone"
 end
 
 -- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
@@ -869,9 +1092,10 @@ function ns.GenerateArbitraryLine()
     return line, "arbitrary"
 end
 
--- Skill-up quip picker (supports exact unlock callouts + 100 quips per skill category + 100 grand milestones)
+-- Skill-up quip picker (supports exact unlock callouts + 100 quips per skill category + 100 grand milestones + Attitudes)
 function ns.GenerateSkillUpLine(skillName, skillRank)
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
     if skillName and skillName ~= "" then
         ctx.raw.skill = skillName
         ctx.tokens.skill = skillName
@@ -886,20 +1110,24 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
     local unlock = ns.GetSkillUnlock(ctx.tokens.skill, rank)
 
     -- If this exact rank unlocks a specific herb, ore, recipe, lockbox, or tier (e.g. 70 Herbalism -> Briarthorn),
-    -- explicitly celebrate what we can now get!
+    -- explicitly celebrate what we can now get (in the character's chosen Attitude)!
     if unlock and unlock ~= "" then
         ctx.raw.skillUnlock = unlock
         ctx.tokens.skillUnlock = unlock
-        local uPool
+        local uKind
         if cat == "LOCKPICKING" then
-            uPool = ns.SkillUnlockQuips.LOCK
+            uKind = "LOCK"
         elseif cat == "HERBALISM" or cat == "MINING" or cat == "SKINNING" or cat == "FISHING" then
-            uPool = ns.SkillUnlockQuips.GATHER
+            uKind = "GATHER"
         else
-            uPool = ns.SkillUnlockQuips.CRAFT
+            uKind = "CRAFT"
         end
-        local uLine = ns.PickTemplatedLine(uPool, ctx)
-        if uLine then return uLine, "skillup" end
+        if att ~= "NEUTRAL" then
+            local aUnlock = pickAttitudePool(att, "SKILL_UNLOCK_" .. uKind, ctx)
+            if aUnlock then return aUnlock, "skillup" end
+        end
+        local uLine = ns.PickTemplatedLine(ns.SkillUnlockQuips[uKind], ctx)
+        if uLine then return ns.ApplyAttitudeTone(uLine, att), "skillup" end
     end
 
     -- On Herbalism skill-ups where we know the exact herb just picked:
@@ -908,15 +1136,18 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
     if cat == "HERBALISM" and ctx.raw.pickedHerb and ctx.raw.pickedHerb ~= "" then
         local r = math.random()
         if ctx.raw.herbCraft and ctx.raw.herbCraft ~= "" then
-            if r < 0.35 and ns.HerbAlchemyQuips then
-                local alchLine = ns.PickTemplatedLine(ns.HerbAlchemyQuips, ctx)
+            if r < 0.35 then
+                local alchLine = (att ~= "NEUTRAL" and pickAttitudePool(att, "HERB_ALCHEMY", ctx))
+                    or (ns.HerbAlchemyQuips and ns.ApplyAttitudeTone(ns.PickTemplatedLine(ns.HerbAlchemyQuips, ctx), att))
                 if alchLine then return alchLine, "skillup" end
-            elseif r < 0.60 and ns.HerbPickedQuips then
-                local herbLine = ns.PickTemplatedLine(ns.HerbPickedQuips, ctx)
+            elseif r < 0.60 then
+                local herbLine = (att ~= "NEUTRAL" and pickAttitudePool(att, "HERB_PICKED", ctx))
+                    or (ns.HerbPickedQuips and ns.ApplyAttitudeTone(ns.PickTemplatedLine(ns.HerbPickedQuips, ctx), att))
                 if herbLine then return herbLine, "skillup" end
             end
-        elseif r < 0.45 and ns.HerbPickedQuips then
-            local herbLine = ns.PickTemplatedLine(ns.HerbPickedQuips, ctx)
+        elseif r < 0.45 then
+            local herbLine = (att ~= "NEUTRAL" and pickAttitudePool(att, "HERB_PICKED", ctx))
+                or (ns.HerbPickedQuips and ns.ApplyAttitudeTone(ns.PickTemplatedLine(ns.HerbPickedQuips, ctx), att))
             if herbLine then return herbLine, "skillup" end
         end
     end
@@ -924,10 +1155,24 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
     local isMilestone = ns.SkillMilestones[rank] == true
     local S = ns.SkillQuips or {}
 
+    -- For non-milestone ordinary skill-ups when a custom Attitude is active, draw 70% from bespoke Attitude skill pools
+    if att ~= "NEUTRAL" and not isMilestone and math.random() < 0.70 then
+        local aKey
+        if cat == "HERBALISM" or cat == "MINING" or cat == "SKINNING" or cat == "FISHING" then
+            aKey = "SKILLUP_GATHER"
+        elseif cat == "WEAPONS" or cat == "WANDS" or cat == "RANGED" or cat == "DEFENSE" or cat == "COMPREHENSION" or cat == "LOCKPICKING" then
+            aKey = "SKILLUP_COMBAT"
+        else
+            aKey = "SKILLUP_CRAFT"
+        end
+        local aLine = pickAttitudePool(att, aKey, ctx)
+        if aLine then return aLine, "skillup" end
+    end
+
     -- On major milestones (50, 75, 100, 150, 200, 225, 250, 275, 300), blend grand milestone quips (50%)
     if isMilestone and S.MILESTONES and math.random() < 0.50 then
         local mLine = ns.PickTemplatedLine(S.MILESTONES, ctx)
-        if mLine then return mLine, "skillup" end
+        if mLine then return ns.ApplyAttitudeTone(mLine, att), "skillup" end
     end
 
     local pool = S[cat] or S.DEFENSE or S.MILESTONES
@@ -935,7 +1180,7 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
     if not line and S.MILESTONES then
         line = ns.PickTemplatedLine(S.MILESTONES, ctx)
     end
-    return line or string.format("%s reached %s—practice really does pay off!", ctx.tokens.skill, ctx.tokens.skillRank), "skillup"
+    return ns.ApplyAttitudeTone(line or string.format("Steadier hands and keener craft—practice always pays off. (%s %s)", ctx.tokens.skill, ctx.tokens.skillRank), att), "skillup"
 end
 
 -- Count all loaded speech lines across every module
@@ -972,6 +1217,7 @@ function ns.CountTotalLines()
     total = total + #(ns.HearthstoneWithDest or {})
     total = total + countTbl(ns.HearthstoneByRace)
     total = total + countTbl(ns.HearthstoneByClass)
+    total = total + countTbl(ns.AttitudeQuips)
     return total
 end
 
@@ -1045,6 +1291,20 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "hearth" or cmd == "hearthstone" or cmd == "hs" or cmd == "recall" then
         local line = ns.GenerateHearthstoneLine()
         ns.SpeakLine(line, true, "hearthstone")
+    elseif cmd == "attitude" or cmd == "voice" or cmd == "att" then
+        local val = (arg or ""):upper()
+        if val == "" then
+            if ns.ToggleAttitudePanel then
+                ns.ToggleAttitudePanel()
+            else
+                ns.Print("Current character attitude: |cffffffff" .. ns.GetAttitudeDisplayLabel() .. "|r (Options: AUTO, NEUTRAL, ORC, SKYBORNE)")
+            end
+        elseif ns.SetCharAttitude(val) then
+            ns.Print("Character attitude set to: |cffffffff" .. ns.GetAttitudeDisplayLabel() .. "|r")
+            if ns.RefreshOptionsPanels then ns.RefreshOptionsPanels() end
+        else
+            ns.Print("Valid attitudes: AUTO, NEUTRAL, ORC, SKYBORNE (Current: " .. ns.GetAttitudeDisplayLabel() .. ")")
+        end
     elseif cmd == "toast" or cmd == "show" then
         local line = ns.GenerateArbitraryLine()
         if ns.ShowToast then ns.ShowToast(line, "arbitrary") end
@@ -1080,6 +1340,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
         ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|skill <name> <rank>|ding <lvl>")
+        ns.Print("  /quip attitude [auto|neutral|orc|skyborne] - Open Attitude pane or switch voice for this character")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
     end
 end
