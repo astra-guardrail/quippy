@@ -257,7 +257,7 @@ local function updateToastButtons(f, line)
 end
 
 local function isInteractingWithToast(f)
-    if not f or not f:IsShown() then return false end
+    if not f or not f:IsShown() or f.hideAfterCombat then return false end
     if f.isDragging then return true end
     if f.IsMouseOver and f:IsMouseOver() then return true end
     if f.channelMenu and f.channelMenu:IsShown() then return true end
@@ -274,7 +274,7 @@ end
 
 local function resetToastHideTimer(f, delayOverride)
     cancelToastHideTimer()
-    if not f or not f:IsShown() then return end
+    if not f or not f:IsShown() or f.hideAfterCombat then return end
     local db = ns.EnsureDB()
     local hideSec = delayOverride or (db.settings and db.settings.toastDuration) or 25
     toastHideTimer = C_Timer.NewTimer(hideSec, function()
@@ -287,9 +287,11 @@ local function resetToastHideTimer(f, delayOverride)
         end
         if InCombatLockdown() then
             f.hideAfterCombat = true
+            f:SetAlpha(0)
         else
             if f.channelMenu then f.channelMenu:Hide() end
             if f.typeMenu then f.typeMenu:Hide() end
+            f:SetAlpha(1)
             f:Hide()
         end
     end)
@@ -301,11 +303,19 @@ local function dismissToast(f)
     cancelToastHideTimer()
     if not f then return end
     if InCombatLockdown() then
-        f.hideAfterCombat = true
+        -- If our secure PostClick wrapper already hid the toast in combat, we're done;
+        -- otherwise fade it immediately to alpha 0 and finish :Hide() when combat ends.
+        if f:IsShown() then
+            f.hideAfterCombat = true
+            f:SetAlpha(0)
+        else
+            f.hideAfterCombat = false
+        end
     else
         f.hideAfterCombat = false
         if f.channelMenu then f.channelMenu:Hide() end
         if f.typeMenu then f.typeMenu:Hide() end
+        f:SetAlpha(1)
         f:Hide()
     end
 end
@@ -391,7 +401,33 @@ local function ensureToastFrame()
     header:SetTextColor(0.98, 0.68, 0.22, 1)
     f.header = header
 
-    local closeX = CreateFrame("Button", nil, f)
+    -- Restricted-environment secure header so clicking Say / Channel / Dismiss / X
+    -- genuinely hides QuippyToast immediately EVEN DURING COMBAT LOCKDOWN (zero taint!).
+    local secHeader = nil
+    pcall(function()
+        if SecureHandlerWrapScript then
+            secHeader = CreateFrame("Frame", "QuippySecureToastHeader", f, "SecureHandlerBaseTemplate")
+            secHeader:SetFrameRef("toast", f)
+        end
+    end)
+
+    local function wrapSecureHideAfterAction(btn)
+        if not secHeader or not SecureHandlerWrapScript then return end
+        pcall(SecureHandlerWrapScript, btn, "OnClick", secHeader,
+            [[ return nil, (not down) and "hide" or nil ]],
+            [[ if message == "hide" then local t = owner:GetFrameRef("toast"); if t then t:Hide() end end ]]
+        )
+    end
+
+    local function wrapSecureHideOnClick(btn)
+        if not secHeader or not SecureHandlerWrapScript then return end
+        pcall(SecureHandlerWrapScript, btn, "OnClick", secHeader,
+            [[ local t = owner:GetFrameRef("toast"); if t then t:Hide() end ]],
+            nil
+        )
+    end
+
+    local closeX = CreateFrame("Button", "QuippyToastCloseX", f)
     closeX:SetSize(20, 20)
     closeX:SetPoint("TOPRIGHT", -6, -5)
     local closeTxt = closeX:CreateFontString(nil, "OVERLAY")
@@ -402,6 +438,7 @@ local function ensureToastFrame()
     closeX:SetScript("OnClick", function()
         dismissToast(f)
     end)
+    wrapSecureHideOnClick(closeX)
 
     -- Auto-trigger info "?" badge (shown only when Quippy pops up automatically)
     local infoBtn = CreateFrame("Button", "QuippyTriggerInfoBtn", f, "BackdropTemplate")
@@ -504,6 +541,7 @@ local function ensureToastFrame()
         end
         dismissToast(f)
     end)
+    wrapSecureHideAfterAction(sayBtn)
     sayBtn:SetPoint("BOTTOMLEFT", 10, 8)
     f.sayBtn = sayBtn
 
@@ -561,6 +599,7 @@ local function ensureToastFrame()
             end
             dismissToast(f)
         end)
+        wrapSecureHideAfterAction(cb)
         f.channelMenuBtns[#f.channelMenuBtns + 1] = { btn = cb, slash = chDef.slash, key = chDef.key }
     end
 
@@ -673,6 +712,7 @@ local function ensureToastFrame()
     local dismissBtn = mkBtn("Dismiss", 76, function()
         dismissToast(f)
     end)
+    wrapSecureHideOnClick(dismissBtn)
     dismissBtn:SetPoint("BOTTOMRIGHT", -10, 8)
 
     f:Hide()
@@ -704,6 +744,7 @@ local function showToast(line, mode, triggerReason)
     end
     f.text:SetText('"' .. line .. '"')
     f.hideAfterCombat = false
+    f:SetAlpha(1)
     if f.channelMenu then f.channelMenu:Hide() end
     if f.typeMenu then f.typeMenu:Hide() end
     updateToastButtons(f, line)
@@ -763,6 +804,7 @@ local pendingAfterCombatLevel = nil
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
     if toastFrame and toastFrame.hideAfterCombat and not InCombatLockdown() then
         toastFrame.hideAfterCombat = false
+        toastFrame:SetAlpha(1)
         toastFrame:Hide()
     end
     if pendingAfterCombatLevel and not InCombatLockdown() then
