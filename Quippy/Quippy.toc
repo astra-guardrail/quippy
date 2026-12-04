@@ -1,9 +1,9 @@
 ## Interface: 16001
-## Title: Quipper
-## Notes: Campfire, Well-Fed, and snack/drink RP companion — speaks data-driven career stories, race/class/zone/dungeon conversation starters, and feast banter.
-## Author: Quipper
+## Title: Quippy
+## Notes: Campfire, Well-Fed, snack/drink, Polymorph, skill-up, and level-up RP companion — speaks data-driven career stories, conversation starters, and milestone quips.
+## Author: Quippy
 ## Version: 1.0.0
-## SavedVariables: QuipperDB
+## SavedVariables: QuippyDB
 
 Core.lua
 WorldMap.lua

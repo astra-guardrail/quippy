@@ -197,7 +197,7 @@ end
 local function ensureToastFrame()
     if toastFrame then return toastFrame end
 
-    local f = CreateFrame("Frame", "QuipperToast", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "QuippyToast", UIParent, "BackdropTemplate")
     f:SetSize(460, 98)
     f:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 170)
     f:SetMovable(true)
@@ -279,7 +279,7 @@ local function ensureToastFrame()
     end
 
     -- 1. "Say" button (SecureActionButtonTemplate + useOnKeyDown=false + AnyDown/AnyUp)
-    local sayBtn = CreateFrame("Button", "QuipperSayBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
+    local sayBtn = CreateFrame("Button", "QuippySayBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
     styleBtn(sayBtn, "Say", 78)
     sayBtn:RegisterForClicks("AnyDown", "AnyUp")
     sayBtn:SetAttribute("useOnKeyDown", false)
@@ -301,7 +301,7 @@ local function ensureToastFrame()
     f.sayBtn = sayBtn
 
     -- 1b. Hamburger channel menu button (drawn with 3 crisp bars so it never renders missing glyphs)
-    local menuBtn = CreateFrame("Button", "QuipperChannelMenuBtn", f, "BackdropTemplate")
+    local menuBtn = CreateFrame("Button", "QuippyChannelMenuBtn", f, "BackdropTemplate")
     styleBtn(menuBtn, "", 26)
     for idx = -1, 1 do
         local bar = menuBtn:CreateTexture(nil, "OVERLAY")
@@ -313,7 +313,7 @@ local function ensureToastFrame()
     menuBtn:SetPoint("LEFT", sayBtn, "RIGHT", 4, 0)
 
     -- Popup channel menu frame
-    local menu = CreateFrame("Frame", "QuipperChannelMenu", f, "BackdropTemplate")
+    local menu = CreateFrame("Frame", "QuippyChannelMenu", f, "BackdropTemplate")
     menu:SetSize(134, #MENU_CHANNELS * 22 + 10)
     menu:SetPoint("TOPLEFT", menuBtn, "BOTTOMLEFT", 0, -4)
     menu:SetFrameStrata("TOOLTIP")
@@ -331,7 +331,7 @@ local function ensureToastFrame()
     f.channelMenuBtns = {}
 
     for i, chDef in ipairs(MENU_CHANNELS) do
-        local cb = CreateFrame("Button", "QuipperChanBtn" .. i, menu, "SecureActionButtonTemplate,BackdropTemplate")
+        local cb = CreateFrame("Button", "QuippyChanBtn" .. i, menu, "SecureActionButtonTemplate,BackdropTemplate")
         cb:SetSize(124, 20)
         cb:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 22)
         if cb.SetBackdrop then
@@ -435,7 +435,7 @@ local function showToast(line, mode)
     pendingMode = mode or "campfire"
 
     local label = (TRIGGER_LABELS[pendingMode] or "Campfire"):upper()
-    f.header:SetText("QUIPPER  //  " .. label .. " QUIP")
+    f.header:SetText("QUIPPY  //  " .. label .. " QUIP")
     f.text:SetText('"' .. line .. '"')
     f.hideAfterCombat = false
     if f.channelMenu then f.channelMenu:Hide() end
@@ -733,7 +733,7 @@ ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
 end)
 
 -- =========================================================================
--- WOW-STYLE OPTIONS PANEL (`/quipper` + Blizzard Options -> AddOns -> Quipper)
+-- WOW-STYLE OPTIONS PANEL (`/quippy` + Blizzard Options -> AddOns -> Quippy)
 -- =========================================================================
 
 local optionsFrame = nil
@@ -760,7 +760,7 @@ local function buildOptionsContents(parent, isStandalone)
 
     local title = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", leftX, y)
-    title:SetText("Quipper Settings")
+    title:SetText("Quippy Settings")
     y = y - 22
 
     local subtitle = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -788,7 +788,7 @@ local function buildOptionsContents(parent, isStandalone)
     end
 
     -- Master toggle
-    addCheckbox("Enable automatic Quipper prompts",
+    addCheckbox("Enable automatic Quippy prompts",
         function() return ns.EnsureDB().settings.enabled end,
         function(v) ns.EnsureDB().settings.enabled = v end,
         leftX, y)
@@ -836,7 +836,7 @@ local function buildOptionsContents(parent, isStandalone)
         hdr:SetText(label .. ":")
         y = y - 18
 
-        local sl = CreateFrame("Slider", "QuipperOptSlider" .. (isStandalone and "S" or "B") .. sliderIdx, parent, "OptionsSliderTemplate")
+        local sl = CreateFrame("Slider", "QuippyOptSlider" .. (isStandalone and "S" or "B") .. sliderIdx, parent, "OptionsSliderTemplate")
         sl:SetPoint("TOPLEFT", leftX + 4, y)
         sl:SetSize(280, 16)
         sl:SetMinMaxValues(minV, maxV)
@@ -967,7 +967,7 @@ end
 local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
-    local f = CreateFrame("Frame", "QuipperOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
+    local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
     f:SetSize(440, 490)
     f:SetPoint("CENTER")
     f:SetMovable(true)
@@ -978,9 +978,9 @@ local function ensureOptionsFrame()
     f:SetClampedToScreen(true)
     f:SetFrameStrata("HIGH")
     if f.TitleText then
-        f.TitleText:SetText("Quipper Options")
+        f.TitleText:SetText("Quippy Options")
     end
-    table.insert(UISpecialFrames, "QuipperOptionsFrame")
+    table.insert(UISpecialFrames, "QuippyOptionsFrame")
 
     buildOptionsContents(f, true)
     f:SetScript("OnShow", function(self)
@@ -1000,15 +1000,15 @@ function ns.ToggleOptionsPanel()
     end
 end
 
--- Register native Blizzard Options -> AddOns -> Quipper panel too!
+-- Register native Blizzard Options -> AddOns -> Quippy panel too!
 local function registerBlizzardOptions()
     if not Settings or not Settings.RegisterCanvasLayoutCategory then return end
-    local panel = CreateFrame("Frame", "QuipperBlizzOptionsPanel")
+    local panel = CreateFrame("Frame", "QuippyBlizzOptionsPanel")
     buildOptionsContents(panel, false)
     panel:SetScript("OnShow", function(self)
         if self.Refresh then self.Refresh() end
     end)
-    local category = Settings.RegisterCanvasLayoutCategory(panel, "Quipper")
+    local category = Settings.RegisterCanvasLayoutCategory(panel, "Quippy")
     Settings.RegisterAddOnCategory(category)
     ns.SettingsCategoryID = category:GetID()
 end
@@ -1019,6 +1019,6 @@ ns.RegisterEvent("PLAYER_LOGIN", function()
     wasResting = IsResting and (IsResting() and true or false) or false
     pcall(registerBlizzardOptions)
     C_Timer.After(2.0, function()
-        ns.Print(string.format("Loaded with |cffffffff%d|r quips! Type |cffffffff/quip|r for a random quip or |cffffffff/quipper|r for options.", ns.CountTotalLines()))
+        ns.Print(string.format("Loaded with |cffffffff%d|r quips! Type |cffffffff/quip|r for a random quip or |cffffffff/quippy|r for options.", ns.CountTotalLines()))
     end)
 end)

@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- 50% Campfire Bucket: Data-oriented career lines powered by QuipperDB.
+-- 50% Campfire Bucket: Data-oriented career lines powered by QuippyDB.
 -- Each entry specifies `t` (template string) and optional `req` (stat(s) that must be > 0 / non-empty),
 -- optional `min`, and optional `race` / `class` filter.
 ns.DataTemplates = {

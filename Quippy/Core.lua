@@ -19,7 +19,7 @@ function ns.SafeStr(val, fallback)
 end
 
 function ns.Print(msg)
-    DEFAULT_CHAT_FRAME:AddMessage("|cffff9933[Quipper]|r " .. tostring(msg))
+    DEFAULT_CHAT_FRAME:AddMessage("|cffff9933[Quippy]|r " .. tostring(msg))
 end
 
 function ns.FormatNumber(n)
@@ -47,7 +47,7 @@ function ns.FormatGold(copper)
 end
 
 -- Event dispatcher
-local eventFrame = CreateFrame("Frame", "QuipperEventFrame")
+local eventFrame = CreateFrame("Frame", "QuippyEventFrame")
 ns.EventFrame = eventFrame
 local handlers = {}
 
@@ -76,8 +76,8 @@ function ns.GetCharKey()
 end
 
 function ns.EnsureDB()
-    QuipperDB = QuipperDB or {}
-    QuipperDB.settings = QuipperDB.settings or {
+    QuippyDB = QuippyDB or {}
+    QuippyDB.settings = QuippyDB.settings or {
         enabled = true,
         globalCooldown = 60,       -- global internal cooldown (seconds) across all automatic quips
         toastDuration = 25,        -- seconds before toast auto-dismisses
@@ -98,7 +98,7 @@ function ns.EnsureDB()
             crafting = 20,
         },
     }
-    local s = QuipperDB.settings
+    local s = QuippyDB.settings
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
     if not s.triggers then
@@ -109,12 +109,12 @@ function ns.EnsureDB()
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
     end
-    QuipperDB.chars = QuipperDB.chars or {}
+    QuippyDB.chars = QuippyDB.chars or {}
     local key = ns.GetCharKey()
-    if not QuipperDB.chars[key] then
-        QuipperDB.chars[key] = ns.NewCareerRecord()
+    if not QuippyDB.chars[key] then
+        QuippyDB.chars[key] = ns.NewCareerRecord()
     end
-    return QuipperDB, QuipperDB.chars[key]
+    return QuippyDB, QuippyDB.chars[key]
 end
 
 -- Anti-repeat ring buffer (remembers last 60 spoken lines this session)
@@ -913,9 +913,10 @@ function ns.CountTotalLines()
     return total
 end
 
--- Slash command `/quipper`: opens the WoW-style Quipper Options panel
-SLASH_QUIPPER1 = "/quipper"
-SlashCmdList["QUIPPER"] = function(msg)
+-- Slash command `/quippy`: opens the WoW-style Quippy Options panel
+SLASH_QUIPPY1 = "/quippy"
+SLASH_QUIPPY2 = "/quipper"
+SlashCmdList["QUIPPY"] = function(msg)
     msg = (msg or ""):gsub("^%s*(.-)%s*$", "%1")
     if msg == "" or msg:lower() == "options" or msg:lower() == "config" then
         if ns.ToggleOptionsPanel then
@@ -923,7 +924,7 @@ SlashCmdList["QUIPPER"] = function(msg)
         end
         return
     end
-    -- Forward any subcommand (e.g. /quipper stats) to /quip handler
+    -- Forward any subcommand (e.g. /quippy stats) to /quip handler
     if SlashCmdList["QUIP"] then
         SlashCmdList["QUIP"](msg)
     end
@@ -992,7 +993,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Total speech lines packed in addon: |cffffffff" .. ns.CountTotalLines() .. "|r")
     elseif cmd == "toggle" then
         db.settings.enabled = not db.settings.enabled
-        ns.Print("Quipper triggers " .. (db.settings.enabled and "|cff10b981ENABLED|r" or "|cffef4444DISABLED|r"))
+        ns.Print("Quippy triggers " .. (db.settings.enabled and "|cff10b981ENABLED|r" or "|cffef4444DISABLED|r"))
     elseif cmd == "channel" then
         local ch = (arg or ""):upper()
         if ch == "SAY" or ch == "PARTY" or ch == "EMOTE" or ch == "SELF" then
@@ -1012,18 +1013,18 @@ SlashCmdList["QUIP"] = function(msg)
     else
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
-        ns.Print("  /quipper            - Open the Quipper Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|skill <name> <rank>")
+        ns.Print("  /quippy             - Open the Quippy Options panel")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|skill <name> <rank>|ding <lvl>")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
     end
 end
 
 -- Keybind header strings
-BINDING_HEADER_QUIPPER = "Quipper"
-_G["BINDING_NAME_CLICK QuipperSayBtn:LeftButton"] = "Say Pending Quip (/say)"
-BINDING_NAME_QUIPPER_TOAST = "Pop a New Quipper Toast"
+BINDING_HEADER_QUIPPY = "Quippy"
+_G["BINDING_NAME_CLICK QuippySayBtn:LeftButton"] = "Say Pending Quip (/say)"
+BINDING_NAME_QUIPPY_TOAST = "Pop a New Quippy Toast"
 
-function Quipper_ToastBinding()
+function Quippy_ToastBinding()
     local line = ns.GenerateCampfireLine()
     if ns.ShowToast then
         ns.ShowToast(line, "campfire")

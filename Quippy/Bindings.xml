@@ -1,0 +1,6 @@
+<Bindings>
+    <Binding name="CLICK QuippySayBtn:LeftButton" header="QUIPPY" category="ADDONS" />
+    <Binding name="QUIPPY_TOAST" category="ADDONS">
+        Quippy_ToastBinding()
+    </Binding>
+</Bindings>
