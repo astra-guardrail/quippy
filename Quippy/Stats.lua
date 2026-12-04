@@ -858,13 +858,17 @@ ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
     ns.RefreshBagConsumablesNow()
 end)
 
--- 12. Taint-free Flight Path (Taxi) departure, destination, and lore-accurate beast tracker
+-- 12. Taint-free Flight Path (Taxi) departure, destination, phase & lore-accurate beast tracker
 ns.activeFlight = {
     from = "",
+    fromZone = "",
     to = "",
+    toZone = "",
     mount = "gryphon",
     mountKey = "GRYPHON",
     startedAt = 0,
+    dist = 0,
+    isLong = false,
 }
 
 local KALIMDOR_KEYWORDS = {
@@ -891,6 +895,17 @@ local function cleanTaxiLocale(rawName)
         if short ~= "" then return short end
     end
     return s
+end
+
+local function cleanTaxiZone(rawName)
+    local s = ns.SafeStr(rawName, "")
+    if s == "" then return "" end
+    local z = s:match(",%s*(.+)$")
+    if z then
+        z = z:gsub("^%s*(.-)%s*$", "%1")
+        if z ~= "" then return z end
+    end
+    return ""
 end
 
 local function inferFlightMount(faction, fromName, zoneName)
@@ -929,48 +944,97 @@ function ns.GetActiveFlightInfo(faction, fallbackFrom, zoneName)
     return fallbackFrom or "", "", m, mk
 end
 
+function ns.GetFlightPhase()
+    local onTaxi = UnitOnTaxi and (UnitOnTaxi("player") and true or false) or false
+    if not onTaxi then return nil end
+    local af = ns.activeFlight or {}
+    local elapsed = (af.startedAt and af.startedAt > 0) and (time() - af.startedAt) or 0
+    if elapsed <= 22 then
+        return "takeoff"
+    end
+    local curZone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), ""):lower()
+    local curSub = ns.SafeStr(GetSubZoneText and GetSubZoneText(), ""):lower()
+    local toZ = (af.toZone or ""):lower()
+    local fromZ = (af.fromZone or ""):lower()
+    local toLoc = (af.to or ""):lower()
+    if toZ ~= "" and fromZ ~= "" and toZ ~= fromZ and curZone == toZ then
+        return "approach"
+    end
+    if toLoc ~= "" and curSub ~= "" and curSub:find(toLoc, 1, true) then
+        return "approach"
+    end
+    return "midflight"
+end
+
 local cachedTaxiDeparture = ""
+local cachedTaxiFromZone = ""
+local cachedTaxiSlot = nil
 ns.RegisterEvent("TAXIMAP_OPENED", function()
     cachedTaxiDeparture = ""
+    cachedTaxiFromZone = ""
+    cachedTaxiSlot = nil
     if NumTaxiNodes and TaxiNodeGetType and TaxiNodeName then
         local ok, n = pcall(NumTaxiNodes)
         n = ok and ns.SafeNum(n, 0) or 0
         for i = 1, n do
             local okT, nType = pcall(TaxiNodeGetType, i)
             if okT and nType == "CURRENT" then
+                cachedTaxiSlot = i
                 local okN, nName = pcall(TaxiNodeName, i)
                 if okN then
                     cachedTaxiDeparture = cleanTaxiLocale(nName)
+                    cachedTaxiFromZone = cleanTaxiZone(nName)
                     break
                 end
             end
         end
     end
+    local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
     if cachedTaxiDeparture == "" then
         local sub = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
-        local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
         cachedTaxiDeparture = (sub ~= "") and sub or z
+    end
+    if cachedTaxiFromZone == "" then
+        cachedTaxiFromZone = z
     end
 end)
 
--- Safe read-only post-hook on TakeTaxiNode to capture exact departure & destination names
+-- Safe read-only post-hook on TakeTaxiNode to capture departure, destination, zones & map distance
 if type(TakeTaxiNode) == "function" and hooksecurefunc then
     hooksecurefunc("TakeTaxiNode", function(slot)
         local okN, destRaw = pcall(TaxiNodeName, slot)
         local dest = okN and cleanTaxiLocale(destRaw) or ""
+        local destZone = okN and cleanTaxiZone(destRaw) or ""
         local from = cachedTaxiDeparture
+        local fromZone = cachedTaxiFromZone
+        local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
         if not from or from == "" then
             local sub = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
-            local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
-            from = (sub ~= "") and sub or z
+            from = (sub ~= "") and sub or zone
+        end
+        if not fromZone or fromZone == "" then
+            fromZone = zone
+        end
+        local dist = 0
+        if TaxiNodePosition and cachedTaxiSlot and slot then
+            local ok1, fx, fy = pcall(TaxiNodePosition, cachedTaxiSlot)
+            local ok2, tx, ty = pcall(TaxiNodePosition, slot)
+            if ok1 and ok2 and type(fx) == "number" and type(fy) == "number" and type(tx) == "number" and type(ty) == "number"
+                and not ns.IsSecret(fx) and not ns.IsSecret(fy) and not ns.IsSecret(tx) and not ns.IsSecret(ty) then
+                local dx, dy = tx - fx, ty - fy
+                dist = math.sqrt(dx * dx + dy * dy)
+            end
         end
         local faction = ns.SafeStr(UnitFactionGroup("player"), "")
-        local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
         local m, mk = inferFlightMount(faction, from, zone)
         ns.activeFlight.from = from
+        ns.activeFlight.fromZone = fromZone
         ns.activeFlight.to = dest
+        ns.activeFlight.toZone = destZone
         ns.activeFlight.mount = m
         ns.activeFlight.mountKey = mk
         ns.activeFlight.startedAt = time()
+        ns.activeFlight.dist = dist
+        ns.activeFlight.isLong = (dist >= 0.30) or (destZone ~= "" and fromZone ~= "" and destZone:lower() ~= fromZone:lower() and dist == 0)
     end)
 end

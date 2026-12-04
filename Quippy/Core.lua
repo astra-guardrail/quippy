@@ -1349,9 +1349,64 @@ function ns.GetTravelState()
     return nil
 end
 
+-- Phase keyword guards so takeoff never says "approaching/landing" and mid-flight stays scenic
+local APPROACH_FLIGHT_WORDS = {
+    "approach", "descend", "descent", "touch down", "touching down", "landing", "land gentle",
+    "almost at", "almost there", "not long now", "drawing near", "peeking over", "nearly complete",
+    "taking shape ahead", "alight", "perch", "last quiet moments", "come down", "stepping down",
+    "stepping into", "set foot in", "right beneath our boots",
+}
+
+local TAKEOFF_FLIGHT_WORDS = {
+    "takeoff", "taking off", "off the roost", "barely paid", "just left", "climbing clear",
+    "leap from", "pull away", "rising out of", "departing", "farewell", "so long",
+    "good-bye", "goodbye", "bye-bye", "shrinking astern", "fading astern", "left behind",
+    "brisk climb", "leapt straight",
+}
+
+local function hasAnyKeyword(low, list)
+    for i = 1, #list do
+        if low:find(list[i], 1, true) then return true end
+    end
+    return false
+end
+
+local function pickPhaseFilteredPool(pool, ctx, phase, requireApproach)
+    if not pool or #pool == 0 then return nil end
+    local eligible = {}
+    for i = 1, #pool do
+        local rendered = ns.RenderTemplate(pool[i], ctx)
+        if rendered then
+            local low = rendered:lower()
+            local isApp = hasAnyKeyword(low, APPROACH_FLIGHT_WORDS)
+            local isTko = hasAnyKeyword(low, TAKEOFF_FLIGHT_WORDS)
+            if requireApproach then
+                if isApp and not isTko then
+                    eligible[#eligible + 1] = rendered
+                end
+            elseif phase == "takeoff" then
+                if not isApp then
+                    eligible[#eligible + 1] = rendered
+                end
+            elseif phase == "midflight" then
+                if not isApp and not isTko then
+                    eligible[#eligible + 1] = rendered
+                end
+            else
+                -- approach
+                if not isTko then
+                    eligible[#eligible + 1] = rendered
+                end
+            end
+        end
+    end
+    return ns.PickRandom(eligible)
+end
+
 -- Flight Path (Gryphon / Hippogryph / Wind Rider / Bat) RP quip generator:
+--   phase = "takeoff" | "midflight" | "approach" | nil (auto-detects live flight phase!)
 --   Uses live departure ({flightFrom}), destination ({flightTo}), lore-accurate beast ({flightMount}), & Attitude!
-function ns.GenerateFlightLine()
+function ns.GenerateFlightLine(phase)
     local ctx = ns.BuildSpeechContext()
     local att = ns.GetEffectiveAttitude(ctx)
     local F = ns.FlightQuips
@@ -1359,51 +1414,89 @@ function ns.GenerateFlightLine()
         return ns.ApplyAttitudeTone("High above the dust and blades, with only strong wings and clouds for company.", att), "flight"
     end
 
-    -- Bespoke Attitude flight pools across ALL 9 race attitudes
-    if att ~= "NEUTRAL" and math.random() < 0.65 then
-        local hasRoute = ctx.raw.flightFrom and ctx.raw.flightFrom ~= "" and ctx.raw.flightTo and ctx.raw.flightTo ~= ""
-        if hasRoute and math.random() < 0.45 then
-            local aRoute = pickAttitudePool(att, "FLIGHT_ROUTE", ctx)
-            if aRoute then return aRoute, "flight" end
-        end
-        local aFlight = pickAttitudePool(att, "FLIGHT", ctx)
-        if aFlight then return aFlight, "flight" end
-        if F.Attitude and F.Attitude[att] then
-            local aLine = ns.PickTemplatedLine(F.Attitude[att], ctx)
-            if aLine then return aLine, "flight" end
-        end
+    if not phase then
+        phase = (ns.GetFlightPhase and ns.GetFlightPhase()) or nil
+    end
+    if not phase then
+        -- Ground/preview mode: pick randomly across all 3 flight phases
+        local phases = { "takeoff", "midflight", "approach" }
+        phase = phases[math.random(1, #phases)]
     end
 
     local hasFrom = ctx.raw.flightFrom and ctx.raw.flightFrom ~= ""
     local hasTo = ctx.raw.flightTo and ctx.raw.flightTo ~= ""
     local mountPool = F.ByMount and F.ByMount[ctx.raw.flightMountKey]
-    local r = math.random()
-    local line
+    local A = (att ~= "NEUTRAL") and ns.AttitudeQuips and ns.AttitudeQuips[att] or nil
 
-    if hasFrom and hasTo then
-        if r < 0.40 and F.Route then
-            line = ns.PickTemplatedLine(F.Route, ctx)
-        elseif r < 0.60 and F.Destination then
-            line = ns.PickTemplatedLine(F.Destination, ctx)
-        elseif r < 0.72 and F.Departure then
-            line = ns.PickTemplatedLine(F.Departure, ctx)
-        elseif r < 0.87 and mountPool then
-            line = ns.PickTemplatedLine(mountPool, ctx)
+    -- Phase 1: APPROACH / LANDING (only when entering destination zone or previewing approach!)
+    if phase == "approach" then
+        if A and math.random() < 0.45 then
+            local aApp = pickPhaseFilteredPool(A.FLIGHT_ROUTE, ctx, "approach", true)
+                or pickPhaseFilteredPool(A.FLIGHT, ctx, "approach", true)
+                or (F.Attitude and F.Attitude[att] and pickPhaseFilteredPool(F.Attitude[att], ctx, "approach", true))
+            if aApp then return aApp, "flight" end
         end
-    elseif hasFrom then
-        if r < 0.35 and F.Departure then
-            line = ns.PickTemplatedLine(F.Departure, ctx)
-        elseif r < 0.65 and mountPool then
-            line = ns.PickTemplatedLine(mountPool, ctx)
+        if hasTo and F.Destination then
+            local dLine = ns.PickTemplatedLine(F.Destination, ctx)
+            if dLine then return ns.ApplyAttitudeTone(dLine, att), "flight" end
         end
-    else
-        if r < 0.40 and mountPool then
-            line = ns.PickTemplatedLine(mountPool, ctx)
-        end
+        -- Fallback if destination name isn't known (e.g. ground preview)
+        local fallbackApp = (A and pickPhaseFilteredPool(A.FLIGHT, ctx, "approach", false))
+            or (F.General and pickPhaseFilteredPool(F.General, ctx, "approach", false))
+        return ns.ApplyAttitudeTone(fallbackApp or "Banking smoothly toward solid ground—another crossing nearly done.", att), "flight"
     end
 
+    -- Phase 2: TAKEOFF / DEPARTURE (start of flight — NEVER approach/landing lines!)
+    if phase == "takeoff" then
+        local r = math.random()
+        -- 45% bespoke Attitude takeoff/route line (strictly filtered to exclude approach phrasing!)
+        if A and r < 0.45 then
+            if hasFrom and hasTo and math.random() < 0.55 then
+                local aRoute = pickPhaseFilteredPool(A.FLIGHT_ROUTE, ctx, "takeoff", false)
+                if aRoute then return aRoute, "flight" end
+            end
+            local aFlight = pickPhaseFilteredPool(A.FLIGHT, ctx, "takeoff", false)
+            if aFlight then return aFlight, "flight" end
+        end
+        local line
+        local r2 = math.random()
+        if hasFrom and r2 < 0.55 and F.Departure then
+            line = pickPhaseFilteredPool(F.Departure, ctx, "takeoff", false)
+        elseif hasFrom and hasTo and r2 < 0.85 and F.Route then
+            line = pickPhaseFilteredPool(F.Route, ctx, "takeoff", false)
+        elseif mountPool then
+            line = pickPhaseFilteredPool(mountPool, ctx, "takeoff", false)
+        end
+        if not line and F.Departure and hasFrom then
+            line = pickPhaseFilteredPool(F.Departure, ctx, "takeoff", false)
+        end
+        if not line and F.General then
+            line = pickPhaseFilteredPool(F.General, ctx, "takeoff", false)
+        end
+        return ns.ApplyAttitudeTone(line or "Strong wings lift us clear of the roost and into the open wind.", att), "flight"
+    end
+
+    -- Phase 3: MID-FLIGHT / CRUISING (scenic sky & mount quips — NEVER takeoff or landing lines!)
+    if A and math.random() < 0.55 then
+        if hasFrom and hasTo and math.random() < 0.40 then
+            local aRoute = pickPhaseFilteredPool(A.FLIGHT_ROUTE, ctx, "midflight", false)
+            if aRoute then return aRoute, "flight" end
+        end
+        local aFlight = pickPhaseFilteredPool(A.FLIGHT, ctx, "midflight", false)
+        if aFlight then return aFlight, "flight" end
+    end
+
+    local r = math.random()
+    local line
+    if hasFrom and hasTo and r < 0.40 and F.Route then
+        line = pickPhaseFilteredPool(F.Route, ctx, "midflight", false)
+    elseif r < 0.70 and mountPool then
+        line = pickPhaseFilteredPool(mountPool, ctx, "midflight", false)
+    elseif F.General then
+        line = pickPhaseFilteredPool(F.General, ctx, "midflight", false)
+    end
     if not line and F.General then
-        line = ns.PickTemplatedLine(F.General, ctx)
+        line = pickPhaseFilteredPool(F.General, ctx, "midflight", false)
     end
     return ns.ApplyAttitudeTone(line or "Strong wings beat steady against the high breeze.", att), "flight"
 end
@@ -1834,7 +1927,12 @@ SlashCmdList["QUIP"] = function(msg)
         local line = ns.GenerateTravelLine("riding")
         ns.SpeakLine(line, true, "travel")
     elseif cmd == "flight" or cmd == "fly" or cmd == "taxi" or cmd == "gryphon" or cmd == "bat" then
-        local line = ns.GenerateFlightLine()
+        local ph = (arg or ""):lower()
+        if ph == "mid" or ph == "cruise" or ph == "midflight" then ph = "midflight"
+        elseif ph == "start" or ph == "depart" or ph == "takeoff" then ph = "takeoff"
+        elseif ph == "end" or ph == "land" or ph == "landing" or ph == "approach" then ph = "approach"
+        else ph = nil end
+        local line = ns.GenerateFlightLine(ph)
         ns.SpeakLine(line, true, "flight")
     elseif cmd == "transport" or cmd == "dock" or cmd == "docks" then
         local line = ns.GenerateTransportLine()

@@ -1121,15 +1121,26 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
     wasDrinking = hasDrinking
 end)
 
--- Flight Path takeoff auto-trigger (Gryphon / Hippogryph / Wind Rider / Bat)
+-- Flight Path 3-phase auto-triggers (Takeoff -> Mid-flight on long flights -> Approach on destination zone entry)
 local wasOnTaxi = false
 local lastFlightQuipAt = 0
+local midFlightTimer = nil
+local approachFiredForFlight = false
+
+local function cancelMidFlightTimer()
+    if midFlightTimer then
+        midFlightTimer:Cancel()
+        midFlightTimer = nil
+    end
+end
 
 ns.RegisterEvent("PLAYER_CONTROL_LOST", function()
     C_Timer.After(1.2, function()
         local onTaxi = UnitOnTaxi and (UnitOnTaxi("player") and true or false) or false
         if onTaxi and not wasOnTaxi then
             wasOnTaxi = true
+            approachFiredForFlight = false
+            cancelMidFlightTimer()
             if not isTriggerEnabled("flight") then return end
             if InCombatLockdown() then return end
             local now = time()
@@ -1137,25 +1148,88 @@ ns.RegisterEvent("PLAYER_CONTROL_LOST", function()
             lastFlightQuipAt = now
             lastAutoQuipAt = now
 
-            local line = ns.GenerateFlightLine()
             local af = ns.activeFlight or {}
+            local line = ns.GenerateFlightLine("takeoff")
             local mountName = (af.mount and af.mount ~= "") and af.mount or "flight mount"
-            local reason = "Took flight on a " .. mountName
+            local reason = "Takeoff on a " .. mountName
             if af.from and af.from ~= "" and af.to and af.to ~= "" then
-                reason = string.format("Took flight (%s): %s -> %s", mountName, af.from, af.to)
+                reason = string.format("Takeoff (%s): %s -> %s", mountName, af.from, af.to)
             elseif af.to and af.to ~= "" then
-                reason = string.format("Took flight (%s) bound for %s", mountName, af.to)
+                reason = string.format("Takeoff (%s) bound for %s", mountName, af.to)
             elseif af.from and af.from ~= "" then
-                reason = string.format("Took flight (%s) from %s", mountName, af.from)
+                reason = string.format("Takeoff (%s) from %s", mountName, af.from)
             end
             ns.SpeakLine(line, false, "flight", reason)
+
+            -- On very long flights, schedule one relaxed mid-flight quip around 75s in (cancelled on landing/approach)
+            if af.isLong then
+                midFlightTimer = C_Timer.NewTimer(75, function()
+                    midFlightTimer = nil
+                    if not (UnitOnTaxi and UnitOnTaxi("player")) then return end
+                    if approachFiredForFlight then return end
+                    if not isTriggerEnabled("flight") or InCombatLockdown() then return end
+                    -- Skip if we already crossed into the destination zone
+                    local curZ = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+                    local toZ = af.toZone or ""
+                    local fromZ = af.fromZone or ""
+                    if toZ ~= "" and fromZ ~= "" and toZ:lower() ~= fromZ:lower() and curZ:lower() == toZ:lower() then
+                        return
+                    end
+                    local mLine = ns.GenerateFlightLine("midflight")
+                    local mReason = "Mid-flight over " .. (curZ ~= "" and curZ or "Azeroth")
+                    if af.from and af.from ~= "" and af.to and af.to ~= "" then
+                        mReason = string.format("Mid-flight over %s (%s -> %s)", curZ ~= "" and curZ or "Azeroth", af.from, af.to)
+                    end
+                    lastFlightQuipAt = time()
+                    lastAutoQuipAt = lastFlightQuipAt
+                    ns.SpeakLine(mLine, false, "flight", mReason)
+                end)
+            end
         end
     end)
 end)
 
+-- Fire an Approach quip only when we actually cross into the destination zone / subzone after >= 25s airborne!
+local function checkFlightApproach()
+    if not wasOnTaxi or approachFiredForFlight then return end
+    if not (UnitOnTaxi and UnitOnTaxi("player")) then return end
+    if not isTriggerEnabled("flight") or InCombatLockdown() then return end
+    local af = ns.activeFlight or {}
+    local elapsed = (af.startedAt and af.startedAt > 0) and (time() - af.startedAt) or 0
+    if elapsed < 25 then return end
+
+    local curZ = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+    local curSub = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+    local toZ = af.toZone or ""
+    local fromZ = af.fromZone or ""
+    local toLoc = af.to or ""
+
+    local enteredDestZone = (toZ ~= "" and fromZ ~= "" and toZ:lower() ~= fromZ:lower() and curZ:lower() == toZ:lower())
+    local enteredDestSub = (toLoc ~= "" and curSub ~= "" and curSub:lower():find(toLoc:lower(), 1, true) ~= nil)
+    if not enteredDestZone and not enteredDestSub then return end
+
+    approachFiredForFlight = true
+    cancelMidFlightTimer()
+    lastFlightQuipAt = time()
+    lastAutoQuipAt = lastFlightQuipAt
+
+    local line = ns.GenerateFlightLine("approach")
+    local destLabel = (toLoc ~= "" and toLoc) or (toZ ~= "" and toZ) or curZ
+    local reason = "Approaching " .. destLabel
+    if toZ ~= "" and toLoc ~= "" and toZ:lower() ~= toLoc:lower() then
+        reason = string.format("Approaching %s (%s)", toLoc, toZ)
+    end
+    ns.SpeakLine(line, false, "flight", reason)
+end
+
+ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", checkFlightApproach)
+ns.RegisterEvent("ZONE_CHANGED", checkFlightApproach)
+
 ns.RegisterEvent("PLAYER_CONTROL_GAINED", function()
     if not (UnitOnTaxi and UnitOnTaxi("player")) then
         wasOnTaxi = false
+        approachFiredForFlight = false
+        cancelMidFlightTimer()
     end
 end)
 
