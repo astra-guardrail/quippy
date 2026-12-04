@@ -302,9 +302,50 @@ local function ensureToastFrame()
         if InCombatLockdown() then
             f.hideAfterCombat = true
         else
+            if f.channelMenu then f.channelMenu:Hide() end
+            if f.typeMenu then f.typeMenu:Hide() end
             f:Hide()
         end
     end)
+
+    -- Auto-trigger info "?" badge (shown only when Quippy pops up automatically)
+    local infoBtn = CreateFrame("Button", "QuippyTriggerInfoBtn", f, "BackdropTemplate")
+    infoBtn:SetSize(18, 18)
+    infoBtn:SetPoint("RIGHT", closeX, "LEFT", -4, 0)
+    if infoBtn.SetBackdrop then
+        infoBtn:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        infoBtn:SetBackdropColor(0.18, 0.13, 0.07, 0.95)
+        infoBtn:SetBackdropBorderColor(0.95, 0.58, 0.14, 0.85)
+    end
+    local infoTxt = infoBtn:CreateFontString(nil, "OVERLAY")
+    infoTxt:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+    infoTxt:SetPoint("CENTER", 0, 0)
+    infoTxt:SetTextColor(1, 0.86, 0.45, 1)
+    infoTxt:SetText("?")
+    infoBtn:SetScript("OnEnter", function(self)
+        self:SetBackdropColor(0.32, 0.21, 0.10, 1)
+        resetToastHideTimer(f)
+        if GameTooltip and f.triggerReason then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:ClearLines()
+            GameTooltip:AddLine("Quippy Auto-Trigger", 1.0, 0.82, 0.25)
+            GameTooltip:AddLine(f.triggerReason, 0.96, 0.94, 0.90, true)
+            if ns.GetAttitudeDisplayLabel then
+                GameTooltip:AddLine("Attitude: " .. ns.GetAttitudeDisplayLabel(), 0.72, 0.78, 0.86)
+            end
+            GameTooltip:Show()
+        end
+    end)
+    infoBtn:SetScript("OnLeave", function(self)
+        self:SetBackdropColor(0.18, 0.13, 0.07, 0.95)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    infoBtn:Hide()
+    f.infoBtn = infoBtn
 
     local text = f:CreateFontString(nil, "OVERLAY")
     text:SetFont("Fonts\\FRIZQT__.TTF", 12, "")
@@ -553,7 +594,7 @@ local function ensureToastFrame()
     return f
 end
 
-local function showToast(line, mode)
+local function showToast(line, mode, triggerReason)
     if InCombatLockdown() then return end
     local f = ensureToastFrame()
     pendingLine = line
@@ -563,6 +604,14 @@ local function showToast(line, mode)
     f.header:SetText("QUIPPY  //  " .. label .. " QUIP")
     if f.typeBtn and f.typeBtn.label then
         f.typeBtn.label:SetText("Topic: " .. (TRIGGER_LABELS[pendingMode] or "Random"))
+    end
+    f.triggerReason = triggerReason
+    if f.infoBtn then
+        if triggerReason and triggerReason ~= "" then
+            f.infoBtn:Show()
+        else
+            f.infoBtn:Hide()
+        end
     end
     f.text:SetText('"' .. line .. '"')
     f.hideAfterCombat = false
@@ -576,7 +625,7 @@ end
 ns.ShowToast = showToast
 
 -- Always prompts via the compact click-to-say toast on automatic triggers (never auto-fires /say).
-function ns.SpeakLine(line, fromHardwareEvent, mode)
+function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
     if not line or line == "" then return end
     local db = ns.EnsureDB()
     local ch = (db.settings and db.settings.channel) or "SAY"
@@ -592,7 +641,7 @@ function ns.SpeakLine(line, fromHardwareEvent, mode)
         end
         -- For manual slash commands on SAY, open the toast so 1 click uses Blizzard's native /s macro
         if ch == "SAY" or ch == "EMOTE" then
-            showToast(line, mode or "campfire")
+            showToast(line, mode or "campfire", nil)
             return
         end
         if SendChat then
@@ -601,7 +650,7 @@ function ns.SpeakLine(line, fromHardwareEvent, mode)
         end
     end
 
-    showToast(line, mode or "campfire")
+    showToast(line, mode or "campfire", triggerReason)
 end
 
 -- Shared 60-second global internal cooldown across all automatic triggers.
@@ -633,13 +682,16 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
         pendingAfterCombatSkill = nil -- level-up takes priority over a simultaneous weapon skill-up
         lastAutoQuipAt = time()
         local line = ns.GenerateLevelUpLine(lvl)
-        ns.SpeakLine(line, false, "levelup")
+        ns.SpeakLine(line, false, "levelup", string.format("Reached Level %d (queued during combat)", lvl))
     elseif pendingAfterCombatSkill and not InCombatLockdown() then
         local sk = pendingAfterCombatSkill
         pendingAfterCombatSkill = nil
         if tryConsumeGlobalCooldown() then
             local line = ns.GenerateSkillUpLine(sk.name, sk.rank)
-            ns.SpeakLine(line, false, "skillup")
+            local unlock = ns.GetSkillUnlock(sk.name, sk.rank)
+            local reason = string.format("Skill-Up: %s increased to %d (queued during combat)", sk.name, sk.rank)
+            if unlock then reason = reason .. " — Unlocked: " .. unlock end
+            ns.SpeakLine(line, false, "skillup", reason)
         end
     end
 end)
@@ -674,7 +726,7 @@ local function isTriggerEnabled(key)
     return true
 end
 
-local function onCampfireRestTriggered()
+local function onCampfireRestTriggered(sourceReason)
     local now = time()
     local _, stats = ns.EnsureDB()
     if now - lastCampfireCountAt >= 10 then
@@ -685,7 +737,7 @@ local function onCampfireRestTriggered()
     if not tryConsumeGlobalCooldown() then return end
 
     local line = ns.GenerateCampfireLine()
-    ns.SpeakLine(line, false, "campfire")
+    ns.SpeakLine(line, false, "campfire", sourceReason or "Campfire resting aura detected")
 end
 
 local function onWellFedTriggered(auraName)
@@ -700,7 +752,11 @@ local function onWellFedTriggered(auraName)
     if not tryConsumeGlobalCooldown() then return end
 
     local line = ns.GenerateFoodLine()
-    ns.SpeakLine(line, false, "food")
+    local reason = "Gained aura: " .. (auraName and auraName ~= "" and auraName or "Well Fed")
+    if stats.lastConsumedItem and stats.lastConsumedItem ~= "" and (now - (stats.lastConsumedAt or 0)) <= 20 then
+        reason = reason .. " (Item: " .. stats.lastConsumedItem .. ")"
+    end
+    ns.SpeakLine(line, false, "food", reason)
 end
 
 local function onEatDrinkTriggered(kind)
@@ -722,16 +778,20 @@ local function onEatDrinkTriggered(kind)
     if not tryConsumeGlobalCooldown() then return end
 
     local line = ns.GenerateEatDrinkLine(kind)
-    ns.SpeakLine(line, false, kind)
+    local reason = (kind == "drink") and "Gained Drinking aura" or "Gained Eating aura"
+    if stats.lastConsumedItem and stats.lastConsumedItem ~= "" and (now - (stats.lastConsumedAt or 0)) <= 12 then
+        reason = reason .. " (Item: " .. stats.lastConsumedItem .. ")"
+    end
+    ns.SpeakLine(line, false, kind, reason)
 end
 
-local function onPolymorphTriggered()
+local function onPolymorphTriggered(spellName)
     if not isTriggerEnabled("polymorph") then return end
     if InCombatLockdown() then return end
     if not tryConsumeGlobalCooldown() then return end
 
     local line = ns.GeneratePolymorphLine()
-    ns.SpeakLine(line, false, "polymorph")
+    ns.SpeakLine(line, false, "polymorph", "Cast " .. (spellName and spellName ~= "" and spellName or "Polymorph"))
 end
 
 local function onSkillUpTriggered(skillName, skillRank)
@@ -753,18 +813,31 @@ local function onSkillUpTriggered(skillName, skillRank)
     end
     if not tryConsumeGlobalCooldown() then return end
 
+    local function buildSkillReason()
+        local unlock = ns.GetSkillUnlock(skillName, skillRank)
+        local r = string.format("Skill-Up: %s increased to %d", skillName, skillRank)
+        if unlock then
+            r = r .. " — Unlocked: " .. unlock
+        elseif skillName:lower() == "herbalism" and stats.lastHerbPicked and stats.lastHerbPicked ~= "" and (time() - (stats.lastHerbPickedAt or 0)) <= 12 then
+            r = r .. " (Picked: " .. stats.lastHerbPicked .. ")"
+        elseif ns.SkillMilestones[skillRank] then
+            r = r .. " (Milestone)"
+        end
+        return r
+    end
+
     -- For Herbalism, wait 0.25s so CHAT_MSG_LOOT finishes recording the exact herb just picked
     if skillName:lower() == "herbalism" then
         C_Timer.After(0.25, function()
             if InCombatLockdown() then return end
             local line = ns.GenerateSkillUpLine(skillName, skillRank)
-            ns.SpeakLine(line, false, "skillup")
+            ns.SpeakLine(line, false, "skillup", buildSkillReason())
         end)
         return
     end
 
     local line = ns.GenerateSkillUpLine(skillName, skillRank)
-    ns.SpeakLine(line, false, "skillup")
+    ns.SpeakLine(line, false, "skillup", buildSkillReason())
 end
 
 -- Skill-up chat trigger (CHAT_MSG_SKILL: "Your skill in <Skill> has increased to <Rank>.")
@@ -789,7 +862,7 @@ ns.RegisterEvent("PLAYER_LEVEL_UP", function(_, newLevel)
     end
     lastAutoQuipAt = time()
     local line = ns.GenerateLevelUpLine(lvl)
-    ns.SpeakLine(line, false, "levelup")
+    ns.SpeakLine(line, false, "levelup", string.format("Reached Level %d", lvl))
 end)
 
 -- Hearthstone / Astral Recall cast-start trigger: pops immediately as the 10s cast begins
@@ -821,7 +894,10 @@ ns.RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
     lastAutoQuipAt = now
 
     local line = ns.GenerateHearthstoneLine()
-    ns.SpeakLine(line, false, "hearthstone")
+    local bindLoc = ns.SafeStr(GetBindLocation and GetBindLocation(), "")
+    local reason = "Started casting " .. (sName ~= "" and sName or "Hearthstone")
+    if bindLoc ~= "" then reason = reason .. " (Bound to: " .. bindLoc .. ")" end
+    ns.SpeakLine(line, false, "hearthstone", reason)
 end)
 
 -- Polymorph cast trigger
@@ -836,7 +912,7 @@ ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
         sName = ns.SafeStr(GetSpellInfo(id), "")
     end
     if sName ~= "" and sName:lower():find("polymorph", 1, true) then
-        onPolymorphTriggered()
+        onPolymorphTriggered(sName)
     end
 end)
 
@@ -848,7 +924,7 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
     local hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName = scanPlayerAuras()
 
     if hasCampfire and not wasAtCampfire then
-        onCampfireRestTriggered()
+        onCampfireRestTriggered("Campfire aura detected (Cozy Fire / Campfire)")
     end
     wasAtCampfire = hasCampfire
 
@@ -873,7 +949,8 @@ ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
         -- Trigger if resting outdoors / away from major city hubs (i.e. Forever campfire/tent!)
         local inCity = CAPITAL_CITIES[zone] or subzone:lower():find("inn") or subzone:lower():find("tavern")
         if not inCity then
-            onCampfireRestTriggered()
+            local loc = (subzone ~= "") and subzone or (zone ~= "" and zone or "outdoors")
+            onCampfireRestTriggered("Started resting outdoors at " .. loc)
         end
     end
     wasResting = resting
