@@ -176,9 +176,7 @@ local function generateLineForMode(mode)
     elseif mode == "polymorph" then
         return ns.GeneratePolymorphLine()
     elseif mode == "skillup" then
-        local _, st = ns.EnsureDB()
-        local sName = (st.lastSkillName and st.lastSkillName ~= "") and st.lastSkillName or "Cooking"
-        local sRank = (st.lastSkillRank and st.lastSkillRank > 0) and st.lastSkillRank or 100
+        local sName, sRank = ns.PickAssortedSkill(false)
         return ns.GenerateSkillUpLine(sName, sRank)
     elseif mode == "levelup" then
         return ns.GenerateLevelUpLine(ns.lastDingLevel or UnitLevel("player"))
@@ -1932,8 +1930,8 @@ local function ensureAttitudeFrame()
     previewBtn:SetPoint("BOTTOMLEFT", leftX, 14)
     previewBtn:SetText("Preview Attitude Quip")
     previewBtn:SetScript("OnClick", function()
-        local line = ns.GenerateCampfireLine()
-        showToast(line, "campfire")
+        local line, mode = ns.GenerateAttitudePreview()
+        showToast(line, mode or "campfire")
     end)
 
     local previewSkillBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -1941,7 +1939,8 @@ local function ensureAttitudeFrame()
     previewSkillBtn:SetPoint("LEFT", previewBtn, "RIGHT", 8, 0)
     previewSkillBtn:SetText("Preview Skill-Up")
     previewSkillBtn:SetScript("OnClick", function()
-        local line = ns.GenerateSkillUpLine("Herbalism", 70)
+        local sName, sRank = ns.PickAssortedSkill(false)
+        local line = ns.GenerateSkillUpLine(sName, sRank)
         showToast(line, "skillup")
     end)
 

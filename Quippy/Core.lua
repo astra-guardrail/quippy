@@ -1500,6 +1500,128 @@ function ns.GenerateTransportLine(kind, hubName)
     return ns.ApplyAttitudeTone(line or "A brief pause at the landing before the next crossing carries us onward.", att), "transport"
 end
 
+-- Curated WoW Forever skill assortment for varied skill-up previews
+local SKILL_PREVIEW_SHOWCASE = {
+    { "Herbalism", 70 },      -- Briarthorn
+    { "Herbalism", 125 },     -- Kingsblood
+    { "Herbalism", 270 },     -- Dreamfoil
+    { "Mining", 125 },        -- Iron Deposits
+    { "Mining", 275 },        -- Rich Thorium
+    { "Skinning", 200 },      -- Artisan Skinning
+    { "Fishing", 225 },       -- Nat Pagle / Artisan
+    { "Cooking", 175 },       -- Turtle Bisque & Roast Raptor
+    { "Cooking", 250 },       -- Nightfin Soup
+    { "First Aid", 110 },     -- Healing Potions (Forever!)
+    { "First Aid", 155 },     -- Greater Healing Potions
+    { "Alchemy", 60 },        -- Swiftness Potions
+    { "Alchemy", 275 },       -- Transmute: Arcanite
+    { "Blacksmithing", 200 }, -- Artisan Blacksmithing
+    { "Engineering", 150 },   -- Explosive Sheep
+    { "Enchanting", 265 },    -- Fiery Weapon
+    { "Tailoring", 230 },     -- Mooncloth
+    { "Leatherworking", 250 },-- Devilsaur Gauntlets
+    { "Lockpicking", 175 },   -- Scarlet Monastery doors
+    { "Swords", 200 },
+    { "Maces", 200 },
+    { "Defense", 225 },
+}
+
+local lastPreviewSkillName = nil
+
+function ns.PickAssortedSkill(preferOwn)
+    local ownSkills = {}
+    local seen = {}
+
+    local function addOwn(sName, sRank)
+        if not sName or sName == "" or not sRank or sRank <= 0 then return end
+        local low = sName:lower()
+        -- Only keep skills that map cleanly to a real Quippy skill category (exclude languages/class/armor)
+        if not ns.SkillCategories[low] then return end
+        if not seen[low] then
+            seen[low] = true
+            ownSkills[#ownSkills + 1] = { sName, math.floor(sRank) }
+        end
+    end
+
+    -- Scan live WoW skill lines (professions, secondary, weapons, defense, lockpicking, comprehension)
+    if GetNumSkillLines and GetSkillLineInfo then
+        local n = ns.SafeNum(GetNumSkillLines(), 0)
+        for i = 1, n do
+            local sName, isHeader, _, sRank = GetSkillLineInfo(i)
+            if not isHeader and not ns.IsSecret(sName) and type(sName) == "string" then
+                addOwn(sName, ns.SafeNum(sRank, 0))
+            end
+        end
+    end
+
+    -- Also include any persisted career skills
+    local _, st = ns.EnsureDB()
+    if st and st.skills then
+        for sName, sRank in pairs(st.skills) do
+            addOwn(sName, tonumber(sRank) or 0)
+        end
+    end
+
+    local pool
+    if preferOwn and #ownSkills > 0 then
+        pool = ownSkills
+    elseif #ownSkills > 0 and math.random() < 0.50 then
+        pool = ownSkills
+    else
+        pool = SKILL_PREVIEW_SHOWCASE
+    end
+
+    -- Avoid picking the exact same skill name twice in a row
+    local choice = pool[math.random(1, #pool)]
+    if #pool > 1 and lastPreviewSkillName then
+        for _ = 1, 8 do
+            if choice[1] ~= lastPreviewSkillName then break end
+            choice = pool[math.random(1, #pool)]
+        end
+    end
+    lastPreviewSkillName = choice[1]
+    return choice[1], choice[2]
+end
+
+local lastPreviewCategory = nil
+
+-- Assorted Attitude Preview: cycles randomly across campfire, level-up, hearthstone, flight,
+-- travel, transport, food, eat, drink, skill-ups (+ Cannibalize for Undead / Polymorph for Mage!)
+function ns.GenerateAttitudePreview()
+    local ctx = ns.BuildSpeechContext()
+    local cats = {
+        { mode = "campfire",    fn = function() return ns.GenerateCampfireLine() end },
+        { mode = "starter",     fn = function() return ns.GenerateCampfireLine("starter") end },
+        { mode = "levelup",     fn = function() return ns.GenerateLevelUpLine() end },
+        { mode = "hearthstone", fn = function() return ns.GenerateHearthstoneLine() end },
+        { mode = "flight",      fn = function() return ns.GenerateFlightLine() end },
+        { mode = "travel",      fn = function() return ns.GenerateTravelLine() end },
+        { mode = "transport",   fn = function() return ns.GenerateTransportLine() end },
+        { mode = "food",        fn = function() return ns.GenerateFoodLine() end },
+        { mode = "eat",         fn = function() return ns.GenerateEatDrinkLine("eat") end },
+        { mode = "drink",       fn = function() return ns.GenerateEatDrinkLine("drink") end },
+        { mode = "skillup",     fn = function() local sn, sr = ns.PickAssortedSkill(false); return ns.GenerateSkillUpLine(sn, sr) end },
+    }
+    local rf = (ctx.raceFile or ""):lower()
+    if rf:find("scourge", 1, true) or rf:find("undead", 1, true) then
+        cats[#cats + 1] = { mode = "cannibalize", fn = function() return ns.GenerateCannibalizeLine() end }
+    end
+    if ctx.classFile == "MAGE" then
+        cats[#cats + 1] = { mode = "polymorph", fn = function() return ns.GeneratePolymorphLine() end }
+    end
+
+    local pick = cats[math.random(1, #cats)]
+    if #cats > 1 and lastPreviewCategory then
+        for _ = 1, 8 do
+            if pick.mode ~= lastPreviewCategory then break end
+            pick = cats[math.random(1, #cats)]
+        end
+    end
+    lastPreviewCategory = pick.mode
+    local line = pick.fn()
+    return line, pick.mode
+end
+
 -- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
 function ns.GenerateArbitraryLine()
     local ctx = ns.BuildSpeechContext()
@@ -1514,9 +1636,9 @@ function ns.GenerateArbitraryLine()
     if ctx.classFile == "MAGE" then
         choices[#choices + 1] = function() return ns.GeneratePolymorphLine() end
     end
-    local _, stats = ns.EnsureDB()
-    if stats.lastSkillName and stats.lastSkillName ~= "" and (stats.lastSkillRank or 0) > 0 then
-        choices[#choices + 1] = function() return ns.GenerateSkillUpLine(stats.lastSkillName, stats.lastSkillRank) end
+    local sName, sRank = ns.PickAssortedSkill(true)
+    if sName and sName ~= "" and (sRank or 0) > 0 then
+        choices[#choices + 1] = function() return ns.GenerateSkillUpLine(sName, sRank) end
     end
     local fn = choices[math.random(1, #choices)]
     local line = fn()
