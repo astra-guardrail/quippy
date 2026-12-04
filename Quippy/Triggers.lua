@@ -129,16 +129,60 @@ local function scanPlayerAuras()
 end
 
 local TRIGGER_LABELS = {
-    campfire  = "Campfire",
-    food      = "Well-Fed",
-    eat       = "Eat",
-    drink     = "Drink",
-    polymorph = "Polymorph",
+    arbitrary   = "Random",
+    campfire    = "Campfire",
+    starter     = "Question (?)",
+    data        = "Career Story",
+    food        = "Well-Fed",
+    eat         = "Eat",
+    drink       = "Drink",
+    polymorph   = "Polymorph",
     skillup     = "Skill-Up",
     levelup     = "Level Up!",
     hearthstone = "Hearthstone",
-    arbitrary   = "Random",
 }
+
+local SELECTABLE_TYPES = {
+    { key = "arbitrary",   label = "Random (Any)" },
+    { key = "campfire",    label = "Campfire RP" },
+    { key = "starter",     label = "Question (?)" },
+    { key = "data",        label = "Career Story" },
+    { key = "food",        label = "Well-Fed Feast" },
+    { key = "eat",         label = "Eat / Snack" },
+    { key = "drink",       label = "Drink / Rest" },
+    { key = "polymorph",   label = "Polymorph" },
+    { key = "skillup",     label = "Skill-Up" },
+    { key = "levelup",     label = "Level-Up" },
+    { key = "hearthstone", label = "Hearthstone" },
+}
+
+local function generateLineForMode(mode)
+    if mode == "food" then
+        return ns.GenerateFoodLine()
+    elseif mode == "eat" or mode == "drink" then
+        return ns.GenerateEatDrinkLine(mode)
+    elseif mode == "polymorph" then
+        return ns.GeneratePolymorphLine()
+    elseif mode == "skillup" then
+        local _, st = ns.EnsureDB()
+        local sName = (st.lastSkillName and st.lastSkillName ~= "") and st.lastSkillName or "Cooking"
+        local sRank = (st.lastSkillRank and st.lastSkillRank > 0) and st.lastSkillRank or 100
+        return ns.GenerateSkillUpLine(sName, sRank)
+    elseif mode == "levelup" then
+        return ns.GenerateLevelUpLine(ns.lastDingLevel or UnitLevel("player"))
+    elseif mode == "hearthstone" then
+        return ns.GenerateHearthstoneLine()
+    elseif mode == "starter" then
+        return ns.GenerateCampfireLine("starter")
+    elseif mode == "data" then
+        return ns.GenerateCampfireLine("data")
+    elseif mode == "campfire" then
+        return ns.GenerateCampfireLine("fireside")
+    elseif mode == "arbitrary" then
+        return ns.GenerateArbitraryLine()
+    end
+    return ns.GenerateCampfireLine()
+end
 
 local function sanitizeChatLine(line)
     return (tostring(line or ""):gsub("[\r\n|]", " "))
@@ -206,6 +250,7 @@ local function resetToastHideTimer(f)
                 f.hideAfterCombat = true
             else
                 if f.channelMenu then f.channelMenu:Hide() end
+                if f.typeMenu then f.typeMenu:Hide() end
                 f:Hide()
             end
         end
@@ -315,6 +360,7 @@ local function ensureToastFrame()
             f.hideAfterCombat = true
         else
             if f.channelMenu then f.channelMenu:Hide() end
+            if f.typeMenu then f.typeMenu:Hide() end
             f:Hide()
         end
     end)
@@ -389,33 +435,16 @@ local function ensureToastFrame()
         if menu:IsShown() then
             menu:Hide()
         else
+            if f.typeMenu then f.typeMenu:Hide() end
             menu:Show()
             resetToastHideTimer(f)
         end
     end)
 
     -- 2. "Reroll" button
-    local rerollBtn = mkBtn("Reroll", 82, function()
+    local rerollBtn = mkBtn("Reroll", 72, function()
         if InCombatLockdown() then return end
-        local newLine
-        if pendingMode == "food" then
-            newLine = ns.GenerateFoodLine()
-        elseif pendingMode == "eat" or pendingMode == "drink" then
-            newLine = ns.GenerateEatDrinkLine(pendingMode)
-        elseif pendingMode == "polymorph" then
-            newLine = ns.GeneratePolymorphLine()
-        elseif pendingMode == "skillup" then
-            local _, st = ns.EnsureDB()
-            newLine = ns.GenerateSkillUpLine(st.lastSkillName, st.lastSkillRank)
-        elseif pendingMode == "levelup" then
-            newLine = ns.GenerateLevelUpLine(ns.lastDingLevel or UnitLevel("player"))
-        elseif pendingMode == "hearthstone" then
-            newLine = ns.GenerateHearthstoneLine()
-        elseif pendingMode == "arbitrary" then
-            newLine = ns.GenerateArbitraryLine()
-        else
-            newLine = ns.GenerateCampfireLine()
-        end
+        local newLine = generateLineForMode(pendingMode)
         pendingLine = newLine
         f.text:SetText('"' .. newLine .. '"')
         updateToastButtons(f, newLine)
@@ -423,12 +452,97 @@ local function ensureToastFrame()
     end)
     rerollBtn:SetPoint("LEFT", menuBtn, "RIGHT", 8, 0)
 
+    -- 2b. Trigger Type selector button + dropdown menu (switches active topic & rerolls immediately!)
+    local typeBtn = CreateFrame("Button", "QuippyTypeMenuBtn", f, "BackdropTemplate")
+    styleBtn(typeBtn, "Type: Random", 148)
+    typeBtn:SetPoint("LEFT", rerollBtn, "RIGHT", 8, 0)
+    f.typeBtn = typeBtn
+
+    local typeMenu = CreateFrame("Frame", "QuippyTypeMenu", f, "BackdropTemplate")
+    typeMenu:SetSize(156, #SELECTABLE_TYPES * 22 + 10)
+    typeMenu:SetPoint("TOPLEFT", typeBtn, "BOTTOMLEFT", 0, -4)
+    typeMenu:SetFrameStrata("TOOLTIP")
+    if typeMenu.SetBackdrop then
+        typeMenu:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        typeMenu:SetBackdropColor(0.08, 0.06, 0.05, 0.97)
+        typeMenu:SetBackdropBorderColor(0.95, 0.58, 0.14, 0.95)
+    end
+    typeMenu:Hide()
+    f.typeMenu = typeMenu
+
+    local typeMenuBtns = {}
+    for i, tDef in ipairs(SELECTABLE_TYPES) do
+        local tb = CreateFrame("Button", "QuippyTypeBtn" .. i, typeMenu, "BackdropTemplate")
+        tb:SetSize(146, 20)
+        tb:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 22)
+        if tb.SetBackdrop then
+            tb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+            tb:SetBackdropColor(0.14, 0.10, 0.06, 0.9)
+        end
+        local tfs = tb:CreateFontString(nil, "OVERLAY")
+        tfs:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+        tfs:SetPoint("LEFT", 8, 0)
+        tfs:SetTextColor(1, 0.90, 0.70, 1)
+        tfs:SetText(tDef.label)
+        tb.label = tfs
+        tb.key = tDef.key
+        tb:SetScript("OnEnter", function(self) self:SetBackdropColor(0.32, 0.21, 0.10, 1) end)
+        tb:SetScript("OnLeave", function(self)
+            if pendingMode == self.key then
+                self:SetBackdropColor(0.24, 0.16, 0.07, 1)
+            else
+                self:SetBackdropColor(0.14, 0.10, 0.06, 0.9)
+            end
+        end)
+        tb:SetScript("OnClick", function()
+            if InCombatLockdown() then return end
+            pendingMode = tDef.key
+            local label = (TRIGGER_LABELS[pendingMode] or "Campfire"):upper()
+            f.header:SetText("QUIPPY  //  " .. label .. " QUIP")
+            if f.typeBtn and f.typeBtn.label then
+                f.typeBtn.label:SetText("Topic: " .. (TRIGGER_LABELS[pendingMode] or "Random"))
+            end
+            local newLine = generateLineForMode(pendingMode)
+            pendingLine = newLine
+            f.text:SetText('"' .. newLine .. '"')
+            updateToastButtons(f, newLine)
+            typeMenu:Hide()
+            resetToastHideTimer(f)
+        end)
+        typeMenuBtns[#typeMenuBtns + 1] = tb
+    end
+
+    typeBtn:SetScript("OnClick", function()
+        if InCombatLockdown() then return end
+        if typeMenu:IsShown() then
+            typeMenu:Hide()
+        else
+            menu:Hide()
+            for _, tb in ipairs(typeMenuBtns) do
+                if pendingMode == tb.key then
+                    tb:SetBackdropColor(0.24, 0.16, 0.07, 1)
+                    tb.label:SetTextColor(1, 0.85, 0.35, 1)
+                else
+                    tb:SetBackdropColor(0.14, 0.10, 0.06, 0.9)
+                    tb.label:SetTextColor(1, 0.90, 0.70, 1)
+                end
+            end
+            typeMenu:Show()
+            resetToastHideTimer(f)
+        end
+    end)
+
     local dismissBtn = mkBtn("Dismiss", 76, function()
         pendingLine = nil
         if InCombatLockdown() then
             f.hideAfterCombat = true
         else
             menu:Hide()
+            typeMenu:Hide()
             f:Hide()
         end
     end)
@@ -447,9 +561,13 @@ local function showToast(line, mode)
 
     local label = (TRIGGER_LABELS[pendingMode] or "Campfire"):upper()
     f.header:SetText("QUIPPY  //  " .. label .. " QUIP")
+    if f.typeBtn and f.typeBtn.label then
+        f.typeBtn.label:SetText("Topic: " .. (TRIGGER_LABELS[pendingMode] or "Random"))
+    end
     f.text:SetText('"' .. line .. '"')
     f.hideAfterCombat = false
     if f.channelMenu then f.channelMenu:Hide() end
+    if f.typeMenu then f.typeMenu:Hide() end
     updateToastButtons(f, line)
     f:Show()
     resetToastHideTimer(f)
