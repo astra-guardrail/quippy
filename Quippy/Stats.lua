@@ -442,6 +442,10 @@ function ns.BuildSpeechContext()
         sleepPartner = ns.FindSleepPartnerName() or ""
     end
 
+    local auctionItem = (ns.lastAuctionItem and ns.lastAuctionItem ~= "" and (time() - (ns.lastAuctionAt or 0)) <= 120) and ns.lastAuctionItem or ""
+    local auctionPrice = (auctionItem ~= "" and ns.lastAuctionPrice) or ""
+    local prevHome = (ns.lastPrevHome and ns.lastPrevHome ~= "" and ns.lastPrevHome:lower() ~= hearthRaw:lower()) and ns.lastPrevHome or ""
+
     local raw = {
         kills = stats.kills or 0,
         topMob = topMob,
@@ -518,6 +522,9 @@ function ns.BuildSpeechContext()
         flightMountKey = fMountKey,
         transportHub = transportHub,
         sleepPartner = sleepPartner,
+        auctionItem = auctionItem,
+        auctionPrice = auctionPrice,
+        prevHome = prevHome,
         jumps = stats.jumps or 0,
         zonesCount = uniqueZones,
         favZone = favZone,
@@ -544,6 +551,9 @@ function ns.BuildSpeechContext()
         flightMount = fMount,
         transportHub = transportHub ~= "" and transportHub or (subzone ~= "" and subzone or zone),
         sleepPartner = sleepPartner,
+        auctionItem = auctionItem,
+        auctionPrice = auctionPrice,
+        prevHome = prevHome,
         dungeon = dungeonName,
         gold = ns.FormatGold(money),
         goldEarned = ns.FormatGold(stats.goldEarnedCopper or 0),

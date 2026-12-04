@@ -164,6 +164,8 @@ local TRIGGER_LABELS = {
     flight      = "In Flight",
     transport   = "Docks / Transport",
     sleepingbag = "Sleeping Bag",
+    auction     = "Auction House",
+    innbind     = "New Inn Home",
     cannibalize = "Cannibalize",
 }
 
@@ -173,6 +175,8 @@ local SELECTABLE_TYPES = {
     { key = "flight",      label = "In Flight" },
     { key = "transport",   label = "Docks / Transport" },
     { key = "sleepingbag", label = "Sleeping Bag" },
+    { key = "auction",     label = "Auction House" },
+    { key = "innbind",     label = "New Inn Home" },
     { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
     { key = "data",        label = "Career Story" },
@@ -208,6 +212,10 @@ local function generateLineForMode(mode)
         return ns.GenerateTransportLine()
     elseif mode == "sleepingbag" then
         return ns.GenerateSleepingBagLine()
+    elseif mode == "auction" then
+        return ns.GenerateAuctionLine()
+    elseif mode == "innbind" then
+        return ns.GenerateInnBindLine()
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -1629,6 +1637,159 @@ ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
 end)
 
 -- =========================================================================
+-- ITEM-AWARE AUCTION HOUSE LISTING DETECTOR (Classic + Modern 16001)
+-- =========================================================================
+
+local lastAuctionQuipAt = 0
+
+local function captureAuctionListing(itemName, copperPrice)
+    if itemName and not ns.IsSecret(itemName) and type(itemName) == "string" and itemName ~= "" then
+        ns.lastAuctionItem = itemName
+        ns.lastAuctionAt = time()
+    end
+    if copperPrice and not ns.IsSecret(copperPrice) and type(copperPrice) == "number" and copperPrice > 0 then
+        ns.lastAuctionPrice = ns.FormatGold(copperPrice)
+    elseif itemName and itemName ~= "" then
+        ns.lastAuctionPrice = ""
+    end
+end
+
+local function captureClassicSellSlot(buyoutFallback)
+    if type(GetAuctionSellItemInfo) ~= "function" then return end
+    local ok, name, _, _, _, _, _, _, _, _, buyoutPrice = pcall(GetAuctionSellItemInfo)
+    if ok and name and not ns.IsSecret(name) and type(name) == "string" and name ~= "" then
+        local price = (type(buyoutFallback) == "number" and buyoutFallback > 0) and buyoutFallback
+            or (type(buyoutPrice) == "number" and buyoutPrice > 0 and buyoutPrice) or 0
+        captureAuctionListing(name, price)
+    end
+end
+
+ns.RegisterEvent("NEW_AUCTION_UPDATE", function()
+    captureClassicSellSlot(nil)
+end)
+
+if hooksecurefunc then
+    if type(PostAuction) == "function" then
+        hooksecurefunc("PostAuction", function(minBid, buyoutPrice)
+            local p = (type(buyoutPrice) == "number" and buyoutPrice > 0) and buyoutPrice or minBid
+            captureClassicSellSlot(p)
+        end)
+    end
+    if type(StartAuction) == "function" then
+        hooksecurefunc("StartAuction", function(minBid, buyoutPrice)
+            local p = (type(buyoutPrice) == "number" and buyoutPrice > 0) and buyoutPrice or minBid
+            captureClassicSellSlot(p)
+        end)
+    end
+    if C_AuctionHouse then
+        if type(C_AuctionHouse.PostItem) == "function" then
+            hooksecurefunc(C_AuctionHouse, "PostItem", function(itemLocation, _, _, bid, buyout)
+                local nm = ""
+                if itemLocation and C_Item and C_Item.GetItemName then
+                    local ok, n = pcall(C_Item.GetItemName, itemLocation)
+                    if ok then nm = ns.SafeStr(n, "") end
+                end
+                local p = (type(buyout) == "number" and buyout > 0) and buyout or bid
+                captureAuctionListing(nm, p)
+            end)
+        end
+        if type(C_AuctionHouse.PostCommodity) == "function" then
+            hooksecurefunc(C_AuctionHouse, "PostCommodity", function(itemLocation, _, _, unitPrice)
+                local nm = ""
+                if itemLocation and C_Item and C_Item.GetItemName then
+                    local ok, n = pcall(C_Item.GetItemName, itemLocation)
+                    if ok then nm = ns.SafeStr(n, "") end
+                end
+                captureAuctionListing(nm, unitPrice)
+            end)
+        end
+    end
+end
+
+local function onAuctionCreatedTriggered()
+    if not isTriggerEnabled("auction") then return end
+    if InCombatLockdown() then return end
+    local now = time()
+    if (now - lastAuctionQuipAt) < 5 then return end -- dedupe dual events
+    if not tryConsumeGlobalCooldown() then return end
+    lastAuctionQuipAt = now
+
+    local item = (ns.lastAuctionItem and (now - (ns.lastAuctionAt or 0)) <= 60) and ns.lastAuctionItem or ""
+    local price = (item ~= "" and ns.lastAuctionPrice) or ""
+    local line = ns.GenerateAuctionLine(item, price)
+    local reason = "Listed an item on the Auction House"
+    if item ~= "" and price ~= "" then
+        reason = string.format("Listed on Auction House: %s (%s)", item, price)
+    elseif item ~= "" then
+        reason = "Listed on Auction House: " .. item
+    end
+    ns.SpeakLine(line, false, "auction", reason)
+end
+
+ns.RegisterEvent("AUCTION_HOUSE_AUCTION_CREATED", onAuctionCreatedTriggered)
+
+-- =========================================================================
+-- LOCATION-AWARE NEW INN HOME DETECTOR (Triple-Redundant)
+-- =========================================================================
+
+local lastInnBindQuipAt = 0
+
+local function snapshotPrevHome()
+    local cur = ns.SafeStr(GetBindLocation and GetBindLocation(), "")
+    if cur ~= "" then
+        ns.lastKnownHome = cur
+    end
+end
+
+ns.RegisterEvent("CONFIRM_BINDER", snapshotPrevHome)
+if hooksecurefunc and type(ConfirmBinder) == "function" then
+    hooksecurefunc("ConfirmBinder", snapshotPrevHome)
+end
+
+local function onInnBoundTriggered(newHomeName)
+    local newHome = (newHomeName and newHomeName ~= "") and newHomeName or ns.SafeStr(GetBindLocation and GetBindLocation(), "")
+    if newHome == "" then return end
+
+    local prevHome = ns.lastKnownHome or ""
+    if prevHome ~= "" and prevHome:lower() ~= newHome:lower() then
+        ns.lastPrevHome = prevHome
+    end
+    ns.lastKnownHome = newHome
+
+    if not isTriggerEnabled("innbind") then return end
+    if InCombatLockdown() then return end
+    local now = time()
+    if (now - lastInnBindQuipAt) < 15 then return end
+    lastInnBindQuipAt = now
+    lastAutoQuipAt = now -- deliberate milestone: bypasses 60s global CD
+
+    local line = ns.GenerateInnBindLine(newHome, (prevHome ~= "" and prevHome:lower() ~= newHome:lower()) and prevHome or nil)
+    local reason = "Set Hearthstone home to " .. newHome
+    if prevHome ~= "" and prevHome:lower() ~= newHome:lower() then
+        reason = string.format("Moved Hearthstone home: %s -> %s", prevHome, newHome)
+    end
+    ns.SpeakLine(line, false, "innbind", reason)
+end
+
+ns.RegisterEvent("HEARTHSTONE_BOUND", function()
+    onInnBoundTriggered(ns.SafeStr(GetBindLocation and GetBindLocation(), ""))
+end)
+
+-- Catch Classic/Forever system messages for both Auction Created and New Inn Home!
+ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
+    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+    local low = msg:lower()
+    if low == "auction created." or low:find("auction created", 1, true) then
+        onAuctionCreatedTriggered()
+        return
+    end
+    local newHome = msg:match("^(.+) is now your home%.?$")
+    if newHome and newHome ~= "" then
+        onInnBoundTriggered(newHome)
+    end
+end)
+
+-- =========================================================================
 -- WOW-STYLE OPTIONS PANEL (`/quippy` + Blizzard Options -> AddOns -> Quippy)
 -- =========================================================================
 
@@ -1794,6 +1955,8 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "cannibalize", label = "Cannibalize (Forsaken)",     col = 0, row = 4 },
         { key = "transport",   label = "Docks / Zeps / Tram",        col = 1, row = 4 },
         { key = "sleepingbag", label = "Sleeping Bag (20s)",         col = 0, row = 5 },
+        { key = "auction",     label = "Auction House Listings",     col = 1, row = 5 },
+        { key = "innbind",     label = "New Inn Home (Bind)",        col = 0, row = 6 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -1806,7 +1969,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 236, y - td.row * 24)
     end
-    y = y - 154
+    y = y - 178
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1893,7 +2056,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 624)
+    f:SetSize(500, 648)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -2254,6 +2417,7 @@ end
 ns.RegisterEvent("PLAYER_LOGIN", function()
     wasAtCampfire, wasWellFed, wasEating, wasDrinking, _, _, wasInSleepingBag = scanPlayerAuras()
     wasResting = IsResting and (IsResting() and true or false) or false
+    snapshotPrevHome()
     pcall(registerBlizzardOptions)
     C_Timer.After(2.0, function()
         ns.Print(string.format("Loaded with |cffffffff%d|r quips! Type |cffffffff/quip|r for a random quip or |cffffffff/quippy|r for options.", ns.CountTotalLines()))

@@ -95,6 +95,8 @@ function ns.EnsureDB()
             cannibalize = true,
             transport = true,
             sleepingbag = true,
+            auction = true,
+            innbind = true,
         },
         skillSteps = {
             gathering = 1,
@@ -107,7 +109,7 @@ function ns.EnsureDB()
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -115,6 +117,8 @@ function ns.EnsureDB()
         if s.triggers.cannibalize == nil then s.triggers.cannibalize = true end
         if s.triggers.transport == nil then s.triggers.transport = true end
         if s.triggers.sleepingbag == nil then s.triggers.sleepingbag = true end
+        if s.triggers.auction == nil then s.triggers.auction = true end
+        if s.triggers.innbind == nil then s.triggers.innbind = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -1709,6 +1713,121 @@ function ns.GenerateSleepingBagLine(partnerOverride)
     return ns.ApplyAttitudeTone(line or "Warm wool, crisp night air, and a welcome pause from the long road.", att), "sleepingbag"
 end
 
+-- Item-Aware Auction House Listing RP quip generator
+function ns.GenerateAuctionLine(itemOverride, priceOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local A = ns.AuctionQuips
+    if not A then
+        return ns.ApplyAttitudeTone("Fresh goods on the auction ledger—may a shrewd buyer claim them swiftly!", att), "auction"
+    end
+
+    local item = (itemOverride and itemOverride ~= "") and itemOverride or ctx.raw.auctionItem
+    local price = (priceOverride and priceOverride ~= "") and priceOverride or ctx.raw.auctionPrice
+    if item and item ~= "" then
+        ctx.raw.auctionItem = item
+        ctx.tokens.auctionItem = item
+    end
+    if price and price ~= "" then
+        ctx.raw.auctionPrice = price
+        ctx.tokens.auctionPrice = price
+    end
+
+    if ctx.raw.auctionItem and ctx.raw.auctionItem ~= "" then
+        if ctx.raw.auctionPrice and ctx.raw.auctionPrice ~= "" and A.ItemPriced and math.random() < 0.30 then
+            local pLine = ns.PickTemplatedLine(A.ItemPriced, ctx)
+            if pLine then return ns.ApplyAttitudeTone(pLine, att), "auction" end
+        end
+        if att ~= "NEUTRAL" and A.Attitude and A.Attitude[att] and math.random() < 0.55 then
+            local aLine = ns.PickTemplatedLine(A.Attitude[att], ctx)
+            if aLine then return aLine, "auction" end
+        end
+        if A.Item then
+            local iLine = ns.PickTemplatedLine(A.Item, ctx)
+            if iLine then return ns.ApplyAttitudeTone(iLine, att), "auction" end
+        end
+    end
+
+    local gLine = A.General and ns.PickTemplatedLine(A.General, ctx)
+    return ns.ApplyAttitudeTone(gLine or "Another fair offering posted to the auction ledger—let the bids begin!", att), "auction"
+end
+
+-- Location-Aware New Inn Home RP quip generator
+local INN_HUB_PATTERNS = {
+    { key = "STORMWIND",    match = { "stormwind", "trade district", "gilded rose", "pig and whistle" } },
+    { key = "IRONFORGE",    match = { "ironforge", "stonefire" } },
+    { key = "DARNASSUS",    match = { "darnassus", "craftsmen" } },
+    { key = "ORGRIMMAR",    match = { "orgrimmar", "valley of strength" } },
+    { key = "UNDERCITY",    match = { "undercity", "trade quarter" } },
+    { key = "THUNDERBLUFF", match = { "thunder bluff", "spirit rise" } },
+    { key = "BOOTYBAY",     match = { "booty bay", "salty sailor" } },
+    { key = "GADGETZAN",    match = { "gadgetzan" } },
+    { key = "RATCHET",      match = { "ratchet", "broken keel" } },
+    { key = "CROSSROADS",   match = { "crossroads" } },
+    { key = "GOLDSHIRE",    match = { "goldshire", "lion's pride" } },
+    { key = "MENETHIL",     match = { "menethil", "deepwater" } },
+    { key = "THERAMORE",    match = { "theramore" } },
+    { key = "EVERLOOK",     match = { "everlook" } },
+    { key = "KARGATH",      match = { "kargath" } },
+    { key = "TARRENMILL",   match = { "tarren mill" } },
+    { key = "ZEPHRAS",      match = { "zephras", "zephrun" } },
+}
+
+local function resolveInnHubKey(homeName, zoneName)
+    local hay = ((homeName or "") .. " " .. (zoneName or "")):lower()
+    for _, def in ipairs(INN_HUB_PATTERNS) do
+        for _, m in ipairs(def.match) do
+            if hay:find(m, 1, true) then
+                return def.key
+            end
+        end
+    end
+    return nil
+end
+
+function ns.GenerateInnBindLine(homeOverride, prevOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local I = ns.InnBindQuips
+    if not I then
+        return ns.ApplyAttitudeTone("My hearthstone is newly bound—nothing beats a warm roof waiting ahead.", att), "innbind"
+    end
+
+    local home = (homeOverride and homeOverride ~= "") and homeOverride or ctx.raw.hearthDest
+    if home and home ~= "" then
+        ctx.raw.hearthDest = home
+        ctx.tokens.hearth = home
+        ctx.tokens.hearthDest = home
+    end
+    local prev = (prevOverride and prevOverride ~= "") and prevOverride or ctx.raw.prevHome
+    if prev and prev ~= "" and home and prev:lower() ~= home:lower() then
+        ctx.raw.prevHome = prev
+        ctx.tokens.prevHome = prev
+    else
+        ctx.raw.prevHome = ""
+        ctx.tokens.prevHome = ""
+    end
+
+    local hubKey = resolveInnHubKey(home, ctx.tokens.zone)
+    if hubKey and I.ByHub and I.ByHub[hubKey] and math.random() < 0.35 then
+        local hLine = ns.PickTemplatedLine(I.ByHub[hubKey], ctx)
+        if hLine then return ns.ApplyAttitudeTone(hLine, att), "innbind" end
+    end
+
+    if ctx.raw.prevHome ~= "" and I.MovedFrom and math.random() < 0.30 then
+        local mLine = ns.PickTemplatedLine(I.MovedFrom, ctx)
+        if mLine then return ns.ApplyAttitudeTone(mLine, att), "innbind" end
+    end
+
+    if att ~= "NEUTRAL" and I.Attitude and I.Attitude[att] and math.random() < 0.55 then
+        local aLine = ns.PickTemplatedLine(I.Attitude[att], ctx)
+        if aLine then return aLine, "innbind" end
+    end
+
+    local locLine = I.Location and ns.PickTemplatedLine(I.Location, ctx)
+    return ns.ApplyAttitudeTone(locLine or string.format("From tonight onward, %s is where my hearthstone calls home.", ctx.tokens.hearth), att), "innbind"
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -1807,6 +1926,8 @@ function ns.GenerateAttitudePreview()
         { mode = "travel",      fn = function() return ns.GenerateTravelLine() end },
         { mode = "transport",   fn = function() return ns.GenerateTransportLine() end },
         { mode = "sleepingbag", fn = function() return ns.GenerateSleepingBagLine() end },
+        { mode = "auction",     fn = function() return ns.GenerateAuctionLine() end },
+        { mode = "innbind",     fn = function() return ns.GenerateInnBindLine() end },
         { mode = "food",        fn = function() return ns.GenerateFoodLine() end },
         { mode = "eat",         fn = function() return ns.GenerateEatDrinkLine("eat") end },
         { mode = "drink",       fn = function() return ns.GenerateEatDrinkLine("drink") end },
@@ -1986,6 +2107,8 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.CannibalizeQuips)
     total = total + countTbl(ns.TransportQuips)
     total = total + countTbl(ns.SleepingBagQuips)
+    total = total + countTbl(ns.AuctionQuips)
+    total = total + countTbl(ns.InnBindQuips)
     return total
 end
 
@@ -2072,6 +2195,14 @@ SlashCmdList["QUIP"] = function(msg)
         local partnerArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
         local line = ns.GenerateSleepingBagLine(partnerArg ~= "" and partnerArg or nil)
         ns.SpeakLine(line, true, "sleepingbag")
+    elseif cmd == "ah" or cmd == "auction" or cmd == "sell" or cmd == "list" then
+        local itemArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local line = ns.GenerateAuctionLine(itemArg ~= "" and itemArg or nil)
+        ns.SpeakLine(line, true, "auction")
+    elseif cmd == "inn" or cmd == "home" or cmd == "bind" or cmd == "innbind" then
+        local homeArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local line = ns.GenerateInnBindLine(homeArg ~= "" and homeArg or nil)
+        ns.SpeakLine(line, true, "innbind")
     elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
         local line = ns.GenerateCannibalizeLine()
         ns.SpeakLine(line, true, "cannibalize")
