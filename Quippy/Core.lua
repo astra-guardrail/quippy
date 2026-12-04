@@ -93,6 +93,7 @@ function ns.EnsureDB()
             hearthstone = true,
             flight = true,
             cannibalize = true,
+            transport = true,
         },
         skillSteps = {
             gathering = 1,
@@ -105,12 +106,13 @@ function ns.EnsureDB()
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
         if s.triggers.flight == nil then s.triggers.flight = true end
         if s.triggers.cannibalize == nil then s.triggers.cannibalize = true end
+        if s.triggers.transport == nil then s.triggers.transport = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -156,41 +158,109 @@ function ns.AddFeedbackNote(note)
 end
 
 -- =========================================================================
--- SELECTABLE PER-CHARACTER ATTITUDES (Auto (Race), Neutral, Orc, Skyborne)
+-- SELECTABLE PER-CHARACTER ATTITUDES (Auto (Race), All 9 Races, & Neutral)
+--   Race = WHAT you talk about; Attitude = HOW you phrase it (vocab/cadence)
 -- =========================================================================
 
-ns.ATTITUDE_ORDER = { "AUTO", "NEUTRAL", "ORC", "SKYBORNE" }
+ns.ATTITUDE_ORDER = {
+    "AUTO",
+    "HUMAN", "ORC",
+    "DWARF", "UNDEAD",
+    "NIGHTELF", "TAUREN",
+    "GNOME", "TROLL",
+    "SKYBORNE", "NEUTRAL",
+}
+
 ns.ATTITUDE_META = {
     AUTO = {
         label = "Auto (Race)",
-        desc = "Automatically matches your character's race voice (or Neutral if no custom race attitude applies).",
-        example = "Matches Orc -> Orc, Skyborne -> Skyborne, others -> Neutral.",
+        shortDesc = "Automatically matches your character's own race attitude (default).",
+        desc = "Automatically matches your character's own playable race voice. Race shapes WHAT you talk about; Attitude shapes HOW you phrase it.",
+        example = "Defaults every playable race to its own signature voice.",
     },
-    NEUTRAL = {
-        label = "Neutral",
-        desc = "Standard grounded, in-character Azerothian roleplay voice.",
-        example = '"My hands have grown steady enough at last to seek out Briarthorn. (Herbalism 70)"',
+    HUMAN = {
+        label = "Human",
+        shortDesc = "Earnest, chivalrous & plainspoken.",
+        desc = "Earnest, warm, practical, and lightly chivalrous — classic hearth-and-banner cadence.",
+        example = '"Fair fortune at last—my hands are steady enough to gather Briarthorn. (Herbalism 70)"',
     },
-    ORC = {
-        label = "Orc",
-        desc = "Lovably dim and blunt. Short sentences, simple words, readable phonetic spelling.",
-        example = '"Dat\'s Briarthorn? It pokes. Me pick it anyway. (Herbalism 70)"',
+    DWARF = {
+        label = "Dwarf",
+        shortDesc = "Hearty, boisterous & brogue-kissed.",
+        desc = "Hearty, warm-hearted, brogue-kissed bravado — cheerful hearth-and-ale vigor.",
+        example = '"By the hearth, I\'ve got the knack for Briarthorn at last—keep yer feet on the ground! (Herbalism 70)"',
+    },
+    NIGHTELF = {
+        label = "Night Elf",
+        shortDesc = "Serene, poetic & starlit.",
+        desc = "Measured, serene, ancient, and lyrical — calm moonlight and patient poise.",
+        example = '"At last my gaze has quieted enough to recognize Briarthorn where it rests. (Herbalism 70)"',
+    },
+    GNOME = {
+        label = "Gnome",
+        shortDesc = "Chipper, clever & delightfully nerdy.",
+        desc = "Enthusiastic, brisk, hyper-curious, and analytical — tinkering precision and cheerful wit.",
+        example = '"Aha! Optimal grip angle calibrated—Briarthorn yields on the first try! (Herbalism 70)"',
     },
     SKYBORNE = {
         label = "Skyborne",
-        desc = "Haughty and pretentious. Polished, overly grand language for mundane tasks.",
-        example = '"Briarthorn at last. How fortunate for the shrub to be gathered by someone of taste. (Herbalism 70)"',
+        shortDesc = "Haughty, aristocratic & pretentious.",
+        desc = "Refined, dramatic, condescending grandeur for even the most mundane tasks.",
+        example = '"Briarthorn at last. How fortunate for the wilds to be gathered by someone of taste. (Herbalism 70)"',
+    },
+    ORC = {
+        label = "Orc",
+        shortDesc = "Lovably dim, blunt & punchy.",
+        desc = "Short sentences, simple words, readable phonetic charm — enthusiastic and direct.",
+        example = '"Dat\'s Briarthorn? It pokes. Me pick it anyway. (Herbalism 70)"',
+    },
+    UNDEAD = {
+        label = "Undead",
+        shortDesc = "Dry, sardonic & deadpan gothic.",
+        desc = "Darkly witty, morbidly understated, and calmly cynical — elegant gallows humor.",
+        example = '"How charming—Briarthorn yields to my touch at last. Do try to contain your amazement. (Herbalism 70)"',
+    },
+    TAUREN = {
+        label = "Tauren",
+        shortDesc = "Calm, unhurried & pastoral.",
+        desc = "Gentle, grounded, patient wisdom — deep reverence for earth, sky, and steady steps.",
+        example = '"The land opens its quieter gifts when we are ready—now Briarthorn welcomes my touch. (Herbalism 70)"',
+    },
+    TROLL = {
+        label = "Troll",
+        shortDesc = "Laid-back, musical & rhythmic.",
+        desc = "Relaxed, sly, warm-humored, and easygoing — rhythmic cadence and cool charm.",
+        example = '"Ooh, yeah mon, my hands finally got da rhythm to gather Briarthorn widout fuss. (Herbalism 70)"',
+    },
+    NEUTRAL = {
+        label = "Neutral",
+        shortDesc = "Grounded, classic Azerothian RP.",
+        desc = "Standard grounded, in-character Azerothian roleplay voice without extra accent or flourish.",
+        example = '"My hands have grown steady enough at last to seek out Briarthorn. (Herbalism 70)"',
     },
 }
 
 function ns.GetAutoAttitudeForRace(raceFile, raceLoc)
-    local rf = (raceFile or ""):lower()
-    local rl = (raceLoc or ""):lower()
-    if rf:find("orc", 1, true) or rl:find("orc", 1, true) then
-        return "ORC"
-    end
-    if rf:find("skyborne", 1, true) or rl:find("skyborne", 1, true) or rf:find("highborne", 1, true) or rl:find("highborne", 1, true) then
+    local rf = (raceFile or ""):lower():gsub("[%s%-_]+", "")
+    local rl = (raceLoc or ""):lower():gsub("[%s%-_]+", "")
+    if rf:find("human", 1, true) or rl:find("human", 1, true) then
+        return "HUMAN"
+    elseif rf:find("dwarf", 1, true) or rl:find("dwarf", 1, true) then
+        return "DWARF"
+    elseif rf:find("nightelf", 1, true) or rl:find("nightelf", 1, true) or rf:find("kaldorei", 1, true) then
+        return "NIGHTELF"
+    elseif rf:find("gnome", 1, true) or rl:find("gnome", 1, true) then
+        return "GNOME"
+    elseif rf:find("skyborne", 1, true) or rl:find("skyborne", 1, true) or rf:find("highborne", 1, true) or rl:find("highborne", 1, true) then
         return "SKYBORNE"
+    elseif rf:find("orc", 1, true) or rl:find("orc", 1, true) then
+        return "ORC"
+    elseif rf:find("scourge", 1, true) or rf:find("undead", 1, true) or rl:find("undead", 1, true) or rl:find("forsaken", 1, true) then
+        return "UNDEAD"
+    elseif rf:find("tauren", 1, true) or rl:find("tauren", 1, true) then
+        return "TAUREN"
+    elseif rf:find("troll", 1, true) or rl:find("troll", 1, true) then
+        return "TROLL"
     end
     return "NEUTRAL"
 end
@@ -203,7 +273,10 @@ function ns.GetCharAttitude()
 end
 
 function ns.SetCharAttitude(att)
-    att = (att or "AUTO"):upper()
+    att = (att or "AUTO"):upper():gsub("[%s%-_]+", "")
+    if att == "FORSAKEN" or att == "SCOURGE" then att = "UNDEAD" end
+    if att == "HIGHBORNE" then att = "SKYBORNE" end
+    if att == "NE" or att == "NELF" or att == "KALDOREI" then att = "NIGHTELF" end
     if not ns.ATTITUDE_META[att] then return false end
     local _, ch = ns.EnsureDB()
     ch.attitude = att
@@ -233,13 +306,42 @@ function ns.GetAttitudeDisplayLabel()
     return (ns.ATTITUDE_META[setting] and ns.ATTITUDE_META[setting].label) or "Neutral"
 end
 
--- Restyle any fallback/neutral line into the chosen attitude while preserving factual details & trailing (stats)
+-- Restyle any line (including race-heritage lines!) into the chosen Attitude's vocab & cadence
+-- while preserving factual details, race topics, and trailing (stats) untouched.
 local function preserveCaseSub(text, fromWord, toWord)
     text = text:gsub("(%f[%a])" .. fromWord .. "(%f[%A])", "%1" .. toWord .. "%2")
     local capFrom = fromWord:sub(1, 1):upper() .. fromWord:sub(2)
     local capTo = toWord:sub(1, 1):upper() .. toWord:sub(2)
     text = text:gsub("(%f[%a])" .. capFrom .. "(%f[%A])", "%1" .. capTo .. "%2")
     return text
+end
+
+local LOWER_OK_WORDS = {
+    ["a"] = true, ["an"] = true, ["the"] = true, ["my"] = true, ["one"] = true, ["every"] = true,
+    ["even"] = true, ["few"] = true, ["good"] = true, ["not"] = true, ["no"] = true, ["some"] = true,
+    ["this"] = true, ["that"] = true, ["these"] = true, ["nothing"] = true, ["practice"] = true,
+    ["there"] = true, ["another"] = true, ["just"] = true, ["all"] = true, ["still"] = true,
+    ["what"] = true, ["which"] = true, ["who"] = true, ["where"] = true, ["when"] = true,
+    ["why"] = true, ["how"] = true, ["do"] = true, ["does"] = true, ["did"] = true, ["have"] = true,
+    ["has"] = true, ["would"] = true, ["could"] = true, ["ever"] = true, ["is"] = true, ["are"] = true,
+    ["if"] = true, ["our"] = true, ["your"] = true, ["we"] = true, ["you"] = true, ["they"] = true,
+    ["it"] = true, ["at"] = true, ["in"] = true, ["on"] = true, ["for"] = true, ["after"] = true,
+}
+
+local function prependVoiceOpener(s, openers, qOpeners)
+    local isQuestion = (s:sub(-1) == "?")
+    local list = isQuestion and qOpeners or openers
+    if not list or #list == 0 then return s end
+    local op = list[math.random(1, #list)]
+    local firstWord = s:match("^(%a+)")
+    if firstWord and firstWord ~= "I"
+        and firstWord:sub(1, 1) == firstWord:sub(1, 1):upper()
+        and firstWord:sub(2, 2) == firstWord:sub(2, 2):lower()
+        and LOWER_OK_WORDS[firstWord:lower()]
+        and op:sub(-2) ~= ": " and op:sub(-2) ~= "! " and op:sub(-2) ~= ". " and op:sub(-3) ~= "—" then
+        s = s:sub(1, 1):lower() .. s:sub(2)
+    end
+    return op .. s
 end
 
 function ns.ApplyAttitudeTone(line, attitude)
@@ -281,46 +383,159 @@ function ns.ApplyAttitudeTone(line, attitude)
         s = s:gsub("Me have ", "Me got ")
         s = s:gsub("ing(%f[%A])", "in'%1")
         return s .. statTail
+
     elseif attitude == "SKYBORNE" then
         local s = body
-        local isQuestion = s:sub(-1) == "?"
-        if not isQuestion then
-            local openers = { "Naturally, ", "Really, ", "How quaint—", "At long last, ", "Do observe: " }
-            -- Only prepend an opener if the line doesn't already start with one of these
-            local low = s:lower()
-            if not (low:find("^naturally") or low:find("^really") or low:find("^how ") or low:find("^at long last") or low:find("^do ")) then
-                local op = openers[math.random(1, #openers)]
-                -- Lowercase the original first letter unless it looks like a proper noun / "I"
-                local firstWord = s:match("^(%a+)")
-                if firstWord and firstWord ~= "I" and firstWord:sub(1, 1) == firstWord:sub(1, 1):upper() and firstWord:sub(2, 2) == firstWord:sub(2, 2):lower() then
-                    local lowerOk = {
-                        ["a"] = true, ["an"] = true, ["the"] = true, ["my"] = true, ["one"] = true, ["every"] = true,
-                        ["even"] = true, ["few"] = true, ["good"] = true, ["not"] = true, ["no"] = true, ["some"] = true,
-                        ["this"] = true, ["that"] = true, ["these"] = true, ["nothing"] = true, ["practice"] = true,
-                        ["there"] = true, ["another"] = true, ["just"] = true, ["all"] = true, ["still"] = true,
-                    }
-                    if lowerOk[firstWord:lower()] and op:sub(-2) ~= ": " and op:sub(-3) ~= "—" then
-                        s = s:sub(1, 1):lower() .. s:sub(2)
-                    end
-                end
-                s = op .. s
-            end
-        else
-            local qOpeners = { "Pray tell—", "Tell me, ", "Out of idle curiosity, " }
-            local op = qOpeners[math.random(1, #qOpeners)]
-            local firstWord = s:match("^(%a+)")
-            if firstWord and firstWord ~= "I" and firstWord:sub(1, 1) == firstWord:sub(1, 1):upper() and firstWord:sub(2, 2) == firstWord:sub(2, 2):lower() then
-                local lowerOk = { ["what"] = true, ["which"] = true, ["who"] = true, ["where"] = true, ["when"] = true, ["why"] = true, ["how"] = true, ["do"] = true, ["does"] = true, ["did"] = true, ["have"] = true, ["has"] = true, ["would"] = true, ["could"] = true, ["ever"] = true, ["is"] = true, ["are"] = true, ["if"] = true }
-                if lowerOk[firstWord:lower()] then
-                    s = s:sub(1, 1):lower() .. s:sub(2)
-                end
-            end
-            s = op .. s
+        local swaps = {
+            { "good", "exquisite" },
+            { "nice", "refined" },
+            { "quick", "brisk" },
+            { "big", "formidable" },
+            { "tired", "weary" },
+            { "weird", "dreadfully provincial" },
+        }
+        for _, pair in ipairs(swaps) do
+            s = preserveCaseSub(s, pair[1], pair[2])
+        end
+        local low = s:lower()
+        if not (low:find("^naturally") or low:find("^really") or low:find("^how ") or low:find("^at long last") or low:find("^do ") or low:find("^pray ")) then
+            s = prependVoiceOpener(s,
+                { "Naturally, ", "Really, ", "How quaint—", "At long last, ", "Do observe: ", "Honestly, " },
+                { "Pray tell—", "Tell me, ", "Out of idle curiosity, ", "Do enlighten me: " })
+        end
+        return s .. statTail
+
+    elseif attitude == "DWARF" then
+        local s = body
+        local swaps = {
+            { "you", "ye" },
+            { "your", "yer" },
+            { "nothing", "nothin'" },
+            { "something", "somethin'" },
+            { "going to", "goin' ta" },
+            { "cannot", "canna" },
+            { "yes", "aye" },
+            { "friend", "lad" },
+        }
+        for _, pair in ipairs(swaps) do
+            s = preserveCaseSub(s, pair[1], pair[2])
+        end
+        s = s:gsub("ing(%f[%A])", "in'%1")
+        local low = s:lower()
+        if not (low:find("^aye") or low:find("^by ") or low:find("^och") or low:find("^bah") or low:find("^hoo")) then
+            s = prependVoiceOpener(s,
+                { "Aye, ", "By the hearth, ", "Hoo! ", "Och, " },
+                { "Tell me true, ", "Aye, tell me—", "Say now, " })
+        end
+        return s .. statTail
+
+    elseif attitude == "TROLL" then
+        local s = body
+        local swaps = {
+            { "nothing", "nuttin'" },
+            { "something", "somethin'" },
+            { "without", "widout" },
+            { "with", "wid" },
+            { "this", "dis" },
+            { "that", "dat" },
+            { "these", "dese" },
+            { "those", "dose" },
+            { "they", "dey" },
+            { "them", "dem" },
+            { "there", "dere" },
+            { "their", "deir" },
+            { "the", "da" },
+            { "your", "ya" },
+            { "you", "ya" },
+        }
+        for _, pair in ipairs(swaps) do
+            s = preserveCaseSub(s, pair[1], pair[2])
+        end
+        s = s:gsub("ing(%f[%A])", "in'%1")
+        local low = s:lower()
+        if not (low:find("^heh") or low:find("^ooh") or low:find("^ey") or low:find("^ya ")) then
+            s = prependVoiceOpener(s,
+                { "Heh, ", "Ooh yeah, ", "Easy now—", "Ey mon, " },
+                { "Ey mon, ", "Tell me dis, ", "Heh, " })
+        end
+        return s .. statTail
+
+    elseif attitude == "UNDEAD" then
+        local s = body
+        local swaps = {
+            { "great", "tolerably grim" },
+            { "nice", "almost bearable" },
+            { "happy", "mildly amused" },
+            { "warm", "faintly tepid" },
+        }
+        for _, pair in ipairs(swaps) do
+            s = preserveCaseSub(s, pair[1], pair[2])
+        end
+        local low = s:lower()
+        if not (low:find("^how ") or low:find("^delightful") or low:find("^fascinating") or low:find("^truly") or low:find("^pardon")) then
+            s = prependVoiceOpener(s,
+                { "How charming—", "Delightfully grim: ", "Naturally, ", "Spare me the sentiment—", "How terribly earnest: " },
+                { "Indulge my morbid curiosity: ", "Tell me honestly, ", "Pray tell, " })
+        end
+        return s .. statTail
+
+    elseif attitude == "GNOME" then
+        local s = body
+        local swaps = {
+            { "good", "splendid" },
+            { "great", "remarkably efficient" },
+            { "quick", "briskly calibrated" },
+            { "strange", "statistically fascinating" },
+        }
+        for _, pair in ipairs(swaps) do
+            s = preserveCaseSub(s, pair[1], pair[2])
+        end
+        local low = s:lower()
+        if not (low:find("^aha") or low:find("^eureka") or low:find("^splendid") or low:find("^fascinating") or low:find("^ooh")) then
+            s = prependVoiceOpener(s,
+                { "Aha! ", "Splendid! ", "Fascinating—", "Just as calculated: " },
+                { "Quick hypothesis—", "Curious question: ", "Tell me, " })
+        end
+        return s .. statTail
+
+    elseif attitude == "NIGHTELF" then
+        local s = body
+        local low = s:lower()
+        if not (low:find("^quietly") or low:find("^beneath") or low:find("^in stillness") or low:find("^behold")) then
+            s = prependVoiceOpener(s,
+                { "In quiet patience, ", "Beneath calm stars, ", "Still as moonlight—", "In time, " },
+                { "Speak softly—", "Under the quiet sky, ", "Tell me, traveler: " })
+        end
+        return s .. statTail
+
+    elseif attitude == "TAUREN" then
+        local s = body
+        local low = s:lower()
+        if not (low:find("^steady") or low:find("^peace") or low:find("^easy") or low:find("^walk")) then
+            s = prependVoiceOpener(s,
+                { "Easy now—", "Steady as the wind, ", "With patience, ", "In good time, " },
+                { "Walk with me a moment—", "Tell me, friend: ", "Pause and tell me, " })
+        end
+        return s .. statTail
+
+    elseif attitude == "HUMAN" then
+        local s = body
+        local low = s:lower()
+        if not (low:find("^fair ") or low:find("^well ") or low:find("^by ") or low:find("^good ")) then
+            s = prependVoiceOpener(s,
+                { "Fair fortune—", "Well met, ", "Steady on—", "Truth be told, " },
+                { "Tell me, companion: ", "Say, friend—", "By your leave, " })
         end
         return s .. statTail
     end
 
     return line
+end
+
+local function isCrossRaceAttitude(ctx, att)
+    if not att or att == "NEUTRAL" then return false end
+    local own = ns.GetAutoAttitudeForRace(ctx and ctx.raceFile, ctx and ctx.tokens and ctx.tokens.race)
+    return (att ~= own)
 end
 
 local function pickAttitudePool(att, poolKey, ctx)
@@ -456,7 +671,8 @@ end
 function ns.GenerateCampfireLine(forceCategory)
     local ctx = ns.BuildSpeechContext()
     local att = ns.GetEffectiveAttitude(ctx)
-    if att ~= "NEUTRAL" and not forceCategory and math.random() < 0.70 then
+    local attWeight = isCrossRaceAttitude(ctx, att) and 0.55 or 0.65
+    if att ~= "NEUTRAL" and not forceCategory and math.random() < attWeight then
         local aLine = pickAttitudePool(att, "CAMPFIRE", ctx)
         if aLine then return aLine, "campfire" end
     end
@@ -464,9 +680,9 @@ function ns.GenerateCampfireLine(forceCategory)
     local category = forceCategory
 
     if not category then
-        if roll < 0.50 then
+        if roll < 0.45 then
             category = "data"
-        elseif roll < 0.80 then
+        elseif roll < 0.75 then
             category = "starter"
         else
             category = "fireside"
@@ -484,8 +700,15 @@ function ns.GenerateCampfireLine(forceCategory)
         if ns.FiresideByClass and ns.FiresideByClass[ctx.classFile] then
             for _, v in ipairs(ns.FiresideByClass[ctx.classFile]) do pool[#pool + 1] = v end
         end
-        if ns.FiresideByRace and ns.FiresideByRace[ctx.raceFile] then
-            for _, v in ipairs(ns.FiresideByRace[ctx.raceFile]) do pool[#pool + 1] = v end
+        local rKey = ctx.raceFile
+        if rKey == "Undead" then rKey = "Scourge" end
+        if rKey and rKey:lower():find("skyborne", 1, true) then rKey = "Skyborne" end
+        if ns.FiresideByRace and ns.FiresideByRace[rKey] then
+            -- Weight biological race topics nicely so cross-race attitudes still voice the character's true heritage!
+            local reps = isCrossRaceAttitude(ctx, att) and 3 or 2
+            for _ = 1, reps do
+                for _, v in ipairs(ns.FiresideByRace[rKey]) do pool[#pool + 1] = v end
+            end
         end
         line = ns.PickTemplatedLine(pool, ctx)
     end
@@ -530,7 +753,8 @@ function ns.GenerateFoodLine()
             local aItem = pickAttitudePool(att, "FOOD_ITEM", ctx)
             if aItem then return aItem, "food_item" end
         end
-        if math.random() < 0.70 then
+        local attWeight = isCrossRaceAttitude(ctx, att) and 0.55 or 0.65
+        if math.random() < attWeight then
             local aFood = pickAttitudePool(att, "FOOD", ctx)
             if aFood then return aFood, "food_rp" end
         end
@@ -1075,7 +1299,8 @@ function ns.GenerateHearthstoneLine()
         end
     end
 
-    if att ~= "NEUTRAL" and math.random() < 0.75 then
+    local hearthAttWeight = isCrossRaceAttitude(ctx, att) and 0.55 or 0.65
+    if att ~= "NEUTRAL" and math.random() < hearthAttWeight then
         local aLine = pickAttitudePool(att, "HEARTHSTONE", ctx)
         if aLine then return aLine, "hearthstone" end
     end
@@ -1088,8 +1313,11 @@ function ns.GenerateHearthstoneLine()
     if rKey == "Undead" then rKey = "Scourge" end
     if rKey and rKey:lower():find("skyborne", 1, true) then rKey = "Skyborne" end
     if ns.HearthstoneByRace and ns.HearthstoneByRace[rKey] then
-        for _, v in ipairs(ns.HearthstoneByRace[rKey]) do
-            pool[#pool + 1] = v
+        local reps = isCrossRaceAttitude(ctx, att) and 3 or 2
+        for _ = 1, reps do
+            for _, v in ipairs(ns.HearthstoneByRace[rKey]) do
+                pool[#pool + 1] = v
+            end
         end
     end
     if ns.HearthstoneByClass and ns.HearthstoneByClass[ctx.classFile] then
@@ -1131,10 +1359,19 @@ function ns.GenerateFlightLine()
         return ns.ApplyAttitudeTone("High above the dust and blades, with only strong wings and clouds for company.", att), "flight"
     end
 
-    -- 70% bespoke Attitude pool when Orc or Skyborne attitude is active
-    if att ~= "NEUTRAL" and F.Attitude and F.Attitude[att] and math.random() < 0.70 then
-        local aLine = ns.PickTemplatedLine(F.Attitude[att], ctx)
-        if aLine then return aLine, "flight" end
+    -- Bespoke Attitude flight pools across ALL 9 race attitudes
+    if att ~= "NEUTRAL" and math.random() < 0.65 then
+        local hasRoute = ctx.raw.flightFrom and ctx.raw.flightFrom ~= "" and ctx.raw.flightTo and ctx.raw.flightTo ~= ""
+        if hasRoute and math.random() < 0.45 then
+            local aRoute = pickAttitudePool(att, "FLIGHT_ROUTE", ctx)
+            if aRoute then return aRoute, "flight" end
+        end
+        local aFlight = pickAttitudePool(att, "FLIGHT", ctx)
+        if aFlight then return aFlight, "flight" end
+        if F.Attitude and F.Attitude[att] then
+            local aLine = ns.PickTemplatedLine(F.Attitude[att], ctx)
+            if aLine then return aLine, "flight" end
+        end
     end
 
     local hasFrom = ctx.raw.flightFrom and ctx.raw.flightFrom ~= ""
@@ -1197,6 +1434,7 @@ function ns.GenerateTravelLine(forceKind)
 end
 
 -- Forsaken Cannibalize RP quip generator
+--   Preserves Cannibalize / Forsaken topic while voicing it in ANY chosen Attitude!
 function ns.GenerateCannibalizeLine()
     local ctx = ns.BuildSpeechContext()
     local att = ns.GetEffectiveAttitude(ctx)
@@ -1204,12 +1442,62 @@ function ns.GenerateCannibalizeLine()
     if not C then
         return ns.ApplyAttitudeTone("Waste not, want not—give me a moment to dine in peace.", att), "cannibalize"
     end
-    if att ~= "NEUTRAL" and C.Attitude and C.Attitude[att] and math.random() < 0.70 then
-        local aLine = ns.PickTemplatedLine(C.Attitude[att], ctx)
+    if att ~= "NEUTRAL" and math.random() < 0.55 then
+        local aLine = pickAttitudePool(att, "CANNIBALIZE", ctx)
+        if not aLine and C.Attitude and C.Attitude[att] then
+            aLine = ns.PickTemplatedLine(C.Attitude[att], ctx)
+        end
         if aLine then return aLine, "cannibalize" end
     end
     local line = ns.PickTemplatedLine(C.General, ctx)
     return ns.ApplyAttitudeTone(line or "Waste not, want not—give me a moment to dine in peace.", att), "cannibalize"
+end
+
+-- Zeppelin, Boat & Deeprun Tram Waiting / Riding RP quip generator
+--   kind = "ZEPPELIN_WAIT" | "BOAT_WAIT" | "TRAM_WAIT" | "ZEPPELIN_RIDE" | "BOAT_RIDE" | "TRAM_RIDE" | nil
+function ns.GenerateTransportLine(kind, hubName)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    if not kind and ns.GetCurrentTransportState then
+        local detKind, detHub = ns.GetCurrentTransportState()
+        if detKind then
+            kind = detKind
+            if not hubName or hubName == "" then hubName = detHub end
+        end
+    end
+    if hubName and hubName ~= "" then
+        ctx.raw.transportHub = hubName
+        ctx.tokens.transportHub = hubName
+    end
+
+    local validKinds = {
+        ZEPPELIN_WAIT = true, BOAT_WAIT = true, TRAM_WAIT = true,
+        ZEPPELIN_RIDE = true, BOAT_RIDE = true, TRAM_RIDE = true,
+    }
+    if not kind or not validKinds[kind] then
+        local fallbackKinds = { "ZEPPELIN_WAIT", "BOAT_WAIT", "TRAM_WAIT", "ZEPPELIN_RIDE", "BOAT_RIDE", "TRAM_RIDE" }
+        kind = fallbackKinds[math.random(1, #fallbackKinds)]
+    end
+    local isRide = (kind:find("_RIDE", 1, true) ~= nil)
+
+    if att ~= "NEUTRAL" and math.random() < 0.55 then
+        local aLine = pickAttitudePool(att, isRide and "TRANSPORT_RIDE" or "TRANSPORT_WAIT", ctx)
+        if aLine then return aLine, "transport" end
+    end
+
+    local T = ns.TransportQuips
+    if not T then
+        return ns.ApplyAttitudeTone("Patience is a traveler's quietest armor—the next departure will be along shortly.", att), "transport"
+    end
+
+    local line
+    if ctx.raw.transportHub and ctx.raw.transportHub ~= "" and T.HUB_SPECIFIC and math.random() < 0.30 then
+        line = ns.PickTemplatedLine(T.HUB_SPECIFIC, ctx)
+    end
+    if not line and T[kind] then
+        line = ns.PickTemplatedLine(T[kind], ctx)
+    end
+    return ns.ApplyAttitudeTone(line or "A brief pause at the landing before the next crossing carries us onward.", att), "transport"
 end
 
 -- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
@@ -1364,6 +1652,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.TravelQuips)
     total = total + countTbl(ns.FlightQuips)
     total = total + countTbl(ns.CannibalizeQuips)
+    total = total + countTbl(ns.TransportQuips)
     return total
 end
 
@@ -1394,11 +1683,15 @@ SlashCmdList["QUIP"] = function(msg)
     local db = ns.EnsureDB()
 
     if cmd == "" then
-        -- If you type plain `/quip` while autorunning, autoriding, or on a flight path, give a Travel quip!
+        -- Context-aware plain `/quip`: Flight -> Transport Hub/Ride -> Moving/Travel -> Arbitrary
         local tState = ns.GetTravelState()
+        local trKind, trHub = ns.GetCurrentTransportState and ns.GetCurrentTransportState() or nil, nil
         if tState == "flight" then
             local line = ns.GenerateFlightLine()
             ns.SpeakLine(line, true, "flight")
+        elseif trKind then
+            local line = ns.GenerateTransportLine(trKind, trHub)
+            ns.SpeakLine(line, true, "transport")
         elseif tState then
             local line = ns.GenerateTravelLine(tState)
             ns.SpeakLine(line, true, "travel")
@@ -1421,6 +1714,18 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "flight" or cmd == "fly" or cmd == "taxi" or cmd == "gryphon" or cmd == "bat" then
         local line = ns.GenerateFlightLine()
         ns.SpeakLine(line, true, "flight")
+    elseif cmd == "transport" or cmd == "dock" or cmd == "docks" then
+        local line = ns.GenerateTransportLine()
+        ns.SpeakLine(line, true, "transport")
+    elseif cmd == "zep" or cmd == "zeppelin" then
+        local line = ns.GenerateTransportLine(math.random() < 0.5 and "ZEPPELIN_WAIT" or "ZEPPELIN_RIDE")
+        ns.SpeakLine(line, true, "transport")
+    elseif cmd == "boat" or cmd == "ship" then
+        local line = ns.GenerateTransportLine(math.random() < 0.5 and "BOAT_WAIT" or "BOAT_RIDE")
+        ns.SpeakLine(line, true, "transport")
+    elseif cmd == "tram" or cmd == "deeprun" then
+        local line = ns.GenerateTransportLine(math.random() < 0.5 and "TRAM_WAIT" or "TRAM_RIDE")
+        ns.SpeakLine(line, true, "transport")
     elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
         local line = ns.GenerateCannibalizeLine()
         ns.SpeakLine(line, true, "cannibalize")
@@ -1485,13 +1790,13 @@ SlashCmdList["QUIP"] = function(msg)
             if ns.ToggleAttitudePanel then
                 ns.ToggleAttitudePanel()
             else
-                ns.Print("Current character attitude: |cffffffff" .. ns.GetAttitudeDisplayLabel() .. "|r (Options: AUTO, NEUTRAL, ORC, SKYBORNE)")
+                ns.Print("Current character attitude: |cffffffff" .. ns.GetAttitudeDisplayLabel() .. "|r (Options: AUTO, HUMAN, DWARF, NIGHTELF, GNOME, SKYBORNE, ORC, UNDEAD, TAUREN, TROLL, NEUTRAL)")
             end
         elseif ns.SetCharAttitude(val) then
             ns.Print("Character attitude set to: |cffffffff" .. ns.GetAttitudeDisplayLabel() .. "|r")
             if ns.RefreshOptionsPanels then ns.RefreshOptionsPanels() end
         else
-            ns.Print("Valid attitudes: AUTO, NEUTRAL, ORC, SKYBORNE (Current: " .. ns.GetAttitudeDisplayLabel() .. ")")
+            ns.Print("Valid attitudes: AUTO, HUMAN, DWARF, NIGHTELF, GNOME, SKYBORNE, ORC, UNDEAD, TAUREN, TROLL, NEUTRAL (Current: " .. ns.GetAttitudeDisplayLabel() .. ")")
         end
     elseif cmd == "toast" or cmd == "show" then
         local line = ns.GenerateArbitraryLine()
@@ -1527,8 +1832,8 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|run|ride|skill <name> <rank>|ding <lvl>")
-        ns.Print("  /quip attitude [auto|neutral|orc|skyborne] - Open Attitude pane or switch voice for this character")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|cannibalize|skill <name> <rank>|ding <lvl>")
+        ns.Print("  /quip attitude [auto|human|dwarf|nightelf|gnome|skyborne|orc|undead|tauren|troll|neutral] - Open Attitude pane or switch voice")
         ns.Print("  /quip feedback [note] - Save feedback in-game (empty opens feedback box)")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
     end

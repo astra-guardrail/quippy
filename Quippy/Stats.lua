@@ -298,6 +298,11 @@ function ns.BuildSpeechContext()
         fFrom, fTo, fMount, fMountKey = ns.GetActiveFlightInfo(faction, subzone ~= "" and subzone or zone, zone)
     end
 
+    local transportHub = ""
+    if ns.GetCurrentTransportHub then
+        transportHub = ns.GetCurrentTransportHub() or ""
+    end
+
     local raw = {
         kills = stats.kills or 0,
         topMob = topMob,
@@ -372,6 +377,7 @@ function ns.BuildSpeechContext()
         flightTo = fTo,
         flightMount = fMount,
         flightMountKey = fMountKey,
+        transportHub = transportHub,
         jumps = stats.jumps or 0,
         zonesCount = uniqueZones,
         favZone = favZone,
@@ -396,6 +402,7 @@ function ns.BuildSpeechContext()
         flightFrom = fFrom ~= "" and fFrom or (subzone ~= "" and subzone or zone),
         flightTo = fTo,
         flightMount = fMount,
+        transportHub = transportHub ~= "" and transportHub or (subzone ~= "" and subzone or zone),
         dungeon = dungeonName,
         gold = ns.FormatGold(money),
         goldEarned = ns.FormatGold(stats.goldEarnedCopper or 0),

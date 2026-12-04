@@ -146,6 +146,7 @@ local TRIGGER_LABELS = {
     hearthstone = "Hearthstone",
     travel      = "On the Road",
     flight      = "In Flight",
+    transport   = "Docks / Transport",
     cannibalize = "Cannibalize",
 }
 
@@ -153,6 +154,7 @@ local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
     { key = "travel",      label = "On the Road" },
     { key = "flight",      label = "In Flight" },
+    { key = "transport",   label = "Docks / Transport" },
     { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
     { key = "data",        label = "Career Story" },
@@ -186,6 +188,8 @@ local function generateLineForMode(mode)
         return ns.GenerateTravelLine()
     elseif mode == "flight" then
         return ns.GenerateFlightLine()
+    elseif mode == "transport" then
+        return ns.GenerateTransportLine()
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -1115,6 +1119,235 @@ ns.RegisterEvent("PLAYER_CONTROL_GAINED", function()
     end
 end)
 
+-- =========================================================================
+-- LOW-OVERHEAD ZONE-GATED TRANSPORT DETECTOR (Zeppelins, Boats & Deeprun Tram)
+--   Runs ZERO timers outside transport zones or during combat.
+--   Inside a known transport zone, a lightweight 2.5s ticker checks dock/tower
+--   proximity + standing still (>= 4s waiting, or moving while speed==0 = riding!).
+-- =========================================================================
+
+local TRANSPORT_ZONES = {
+    ["durotar"] = {
+        { x = 0.508, y = 0.138, r = 0.030, kind = "ZEPPELIN", name = "Orgrimmar Zeppelin Tower" },
+    },
+    ["orgrimmar"] = {
+        { x = 0.508, y = 0.138, r = 0.030, kind = "ZEPPELIN", name = "Orgrimmar Zeppelin Tower" },
+    },
+    ["tirisfal glades"] = {
+        { x = 0.612, y = 0.590, r = 0.032, kind = "ZEPPELIN", name = "Undercity Zeppelin Tower" },
+    },
+    ["undercity"] = {
+        { x = 0.612, y = 0.590, r = 0.032, kind = "ZEPPELIN", name = "Undercity Zeppelin Tower" },
+    },
+    ["stranglethorn vale"] = {
+        { x = 0.314, y = 0.298, r = 0.028, kind = "ZEPPELIN", name = "Grom'gol Zeppelin Tower" },
+        { x = 0.260, y = 0.733, r = 0.030, kind = "BOAT",     name = "Booty Bay Docks" },
+    },
+    ["the barrens"] = {
+        { x = 0.637, y = 0.386, r = 0.028, kind = "BOAT",     name = "Ratchet Pier" },
+    },
+    ["wetlands"] = {
+        { x = 0.050, y = 0.635, r = 0.035, kind = "BOAT",     name = "Menethil Harbor Docks" },
+        { x = 0.050, y = 0.575, r = 0.032, kind = "BOAT",     name = "Menethil Harbor Docks" },
+    },
+    ["darkshore"] = {
+        { x = 0.328, y = 0.438, r = 0.035, kind = "BOAT",     name = "Auberdine Docks" },
+    },
+    ["dustwallow marsh"] = {
+        { x = 0.716, y = 0.564, r = 0.032, kind = "BOAT",     name = "Theramore Harbor" },
+    },
+    ["teldrassil"] = {
+        { x = 0.548, y = 0.946, r = 0.035, kind = "BOAT",     name = "Rut'theran Village Pier" },
+    },
+    ["deeprun tram"] = {
+        { any = true, kind = "TRAM", name = "Deeprun Tram" },
+    },
+    ["zephras isle"] = {
+        { subzoneMatch = "dock", kind = "BOAT", name = "Zephras Isle Docks" },
+        { subzoneMatch = "harbor", kind = "BOAT", name = "Zephras Isle Docks" },
+        { subzoneMatch = "pier", kind = "BOAT", name = "Zephras Isle Docks" },
+        { subzoneMatch = "port", kind = "BOAT", name = "Zephras Isle Docks" },
+        { subzoneMatch = "wharf", kind = "BOAT", name = "Zephrun Wharf" },
+    },
+}
+
+local transportTicker = nil
+local currentTransportHub = ""
+local currentTransportKind = nil
+local transportStillTicks = 0
+local transportLastX, transportLastY = nil, nil
+local transportHubCooldowns = {}
+
+function ns.GetCurrentTransportHub()
+    return currentTransportHub or ""
+end
+
+function ns.GetCurrentTransportState()
+    if currentTransportKind and currentTransportHub ~= "" then
+        return currentTransportKind, currentTransportHub
+    end
+    return nil, ""
+end
+
+local function getPlayerMapCoords()
+    if not C_Map or not C_Map.GetBestMapForUnit or not C_Map.GetPlayerMapPosition then
+        return nil, nil
+    end
+    local okMap, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+    if not okMap or not mapID or ns.IsSecret(mapID) then return nil, nil end
+    local okPos, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
+    if not okPos or not pos or ns.IsSecret(pos) or not pos.GetXY then return nil, nil end
+    local x, y = pos:GetXY()
+    if ns.IsSecret(x) or ns.IsSecret(y) or type(x) ~= "number" or type(y) ~= "number" then
+        return nil, nil
+    end
+    return x, y
+end
+
+local function matchTransportHub(zoneLow, subLow, px, py)
+    local hubs = TRANSPORT_ZONES[zoneLow]
+    if not hubs then return nil end
+    for _, h in ipairs(hubs) do
+        if h.any then
+            return h
+        elseif h.subzoneMatch and subLow ~= "" and subLow:find(h.subzoneMatch, 1, true) then
+            return h
+        elseif h.x and h.y and px and py then
+            local dx = px - h.x
+            local dy = py - h.y
+            if (dx * dx + dy * dy) <= (h.r * h.r) then
+                return h
+            end
+        end
+    end
+    return nil
+end
+
+local function stopTransportTicker()
+    if transportTicker then
+        transportTicker:Cancel()
+        transportTicker = nil
+    end
+    transportStillTicks = 0
+    transportLastX, transportLastY = nil, nil
+    currentTransportHub = ""
+    currentTransportKind = nil
+end
+
+local function onTransportTick()
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        stopTransportTicker()
+        return
+    end
+    if UnitOnTaxi and UnitOnTaxi("player") then
+        currentTransportHub = ""
+        currentTransportKind = nil
+        transportStillTicks = 0
+        return
+    end
+
+    local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+    local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+    local zoneLow = zone:lower()
+    local subLow = subzone:lower()
+
+    if not TRANSPORT_ZONES[zoneLow] then
+        stopTransportTicker()
+        return
+    end
+
+    local speed = 0
+    if GetUnitSpeed then
+        local ok, spd = pcall(GetUnitSpeed, "player")
+        if ok then speed = ns.SafeNum(spd, 0) end
+    end
+    local px, py = getPlayerMapCoords()
+    local hub = matchTransportHub(zoneLow, subLow, px, py)
+
+    -- Check riding transport: player speed == 0 (standing on deck/car) while map coordinates shift!
+    local isRidingShift = false
+    if speed < 0.05 and px and py and transportLastX and transportLastY then
+        local dx = px - transportLastX
+        local dy = py - transportLastY
+        local distSq = dx * dx + dy * dy
+        if distSq > 0.000016 and distSq < 0.04 then -- > ~0.004 map units shift while standing still
+            isRidingShift = true
+        end
+    end
+    transportLastX, transportLastY = px, py
+
+    if not hub then
+        if isRidingShift and currentTransportHub ~= "" and currentTransportKind then
+            -- Still aboard a moving boat/zeppelin after leaving the dock bounding box!
+            local baseKind = currentTransportKind:match("^([A-Z]+)_") or "BOAT"
+            currentTransportKind = baseKind .. "_RIDE"
+        else
+            currentTransportHub = ""
+            currentTransportKind = nil
+            transportStillTicks = 0
+        end
+        return
+    end
+
+    currentTransportHub = hub.name
+    local detectedKind = hub.kind .. (isRidingShift and "_RIDE" or "_WAIT")
+    currentTransportKind = detectedKind
+
+    if speed < 0.05 then
+        transportStillTicks = transportStillTicks + 1
+    else
+        transportStillTicks = 0
+        return
+    end
+
+    -- Wait at least 2 ticks (~4-5 seconds) standing still at the dock/tower/tram (or 1 tick when riding shift detected)
+    if (not isRidingShift and transportStillTicks < 2) then
+        return
+    end
+
+    if not isTriggerEnabled("transport") then return end
+
+    local now = time()
+    local cdKey = hub.name .. ":" .. detectedKind
+    if (now - (transportHubCooldowns[cdKey] or 0)) < 90 then
+        return
+    end
+    if not tryConsumeGlobalCooldown() then return end
+
+    transportHubCooldowns[cdKey] = now
+    local line = ns.GenerateTransportLine(detectedKind, hub.name)
+    local verb = isRidingShift and "Riding transport from " or "Waiting at "
+    if hub.kind == "TRAM" then
+        verb = isRidingShift and "Riding the " or "Waiting at the "
+    end
+    ns.SpeakLine(line, false, "transport", verb .. hub.name)
+end
+
+local function evaluateTransportZone()
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        stopTransportTicker()
+        return
+    end
+    local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+    local zoneLow = zone:lower()
+    if TRANSPORT_ZONES[zoneLow] then
+        if not transportTicker then
+            transportStillTicks = 0
+            transportLastX, transportLastY = getPlayerMapCoords()
+            transportTicker = C_Timer.NewTicker(2.5, onTransportTick)
+        end
+    else
+        stopTransportTicker()
+    end
+end
+
+ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", evaluateTransportZone)
+ns.RegisterEvent("ZONE_CHANGED", evaluateTransportZone)
+ns.RegisterEvent("ZONE_CHANGED_INDOORS", evaluateTransportZone)
+ns.RegisterEvent("PLAYER_ENTERING_WORLD", evaluateTransportZone)
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", stopTransportTicker)
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", evaluateTransportZone)
+
 -- Catch WoW Forever campfire/tent resting outside capital cities (even if buff name varies)
 ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
     local resting = IsResting and (IsResting() and true or false) or false
@@ -1293,6 +1526,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "hearthstone", label = "Hearthstone / Recall",    col = 0, row = 3 },
         { key = "flight",      label = "Flight Paths (Gryphon/Bat)", col = 1, row = 3 },
         { key = "cannibalize", label = "Cannibalize (Forsaken)",  col = 0, row = 4 },
+        { key = "transport",   label = "Docks / Zeps / Tram",     col = 1, row = 4 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -1340,27 +1574,27 @@ local function buildOptionsContents(parent, isStandalone)
     end
     y = y - 10
 
-    -- Action buttons row
+    -- Action buttons row (4 neatly spaced buttons inside 440px panel)
     local testBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    testBtn:SetSize(130, 24)
+    testBtn:SetSize(96, 24)
     testBtn:SetPoint("TOPLEFT", leftX, y)
-    testBtn:SetText("Test Random Quip")
+    testBtn:SetText("Test Quip")
     testBtn:SetScript("OnClick", function()
         local line = ns.GenerateArbitraryLine()
         showToast(line, "arbitrary")
     end)
 
     local statsBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    statsBtn:SetSize(112, 24)
-    statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 8, 0)
-    statsBtn:SetText("Print Stats")
+    statsBtn:SetSize(74, 24)
+    statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 6, 0)
+    statsBtn:SetText("Stats")
     statsBtn:SetScript("OnClick", function()
         ns.PrintCareerSummary()
     end)
 
     local fbBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    fbBtn:SetSize(128, 24)
-    fbBtn:SetPoint("LEFT", statsBtn, "RIGHT", 8, 0)
+    fbBtn:SetSize(114, 24)
+    fbBtn:SetPoint("LEFT", statsBtn, "RIGHT", 6, 0)
     fbBtn:SetText("Send Feedback")
     fbBtn:SetScript("OnClick", function()
         if ns.ToggleFeedbackPanel then
@@ -1369,8 +1603,8 @@ local function buildOptionsContents(parent, isStandalone)
     end)
 
     local resetBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    resetBtn:SetSize(120, 24)
-    resetBtn:SetPoint("LEFT", statsBtn, "RIGHT", 8, 0)
+    resetBtn:SetSize(96, 24)
+    resetBtn:SetPoint("LEFT", fbBtn, "RIGHT", 6, 0)
     resetBtn:SetText("Reset Stats")
     resetBtn:SetScript("OnClick", function()
         local db = ns.EnsureDB()
@@ -1528,12 +1762,12 @@ function ns.RefreshOptionsPanels()
     end
 end
 
--- Dedicated per-character Attitude selection pane
+-- Dedicated per-character Attitude selection pane (Auto (Race) + All 9 Playable Races + Neutral)
 local function ensureAttitudeFrame()
     if attitudeFrame then return attitudeFrame end
 
     local f = CreateFrame("Frame", "QuippyAttitudeFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(460, 412)
+    f:SetSize(560, 492)
     f:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -1543,7 +1777,7 @@ local function ensureAttitudeFrame()
     f:SetClampedToScreen(true)
     f:SetFrameStrata("DIALOG")
     if f.TitleText then
-        f.TitleText:SetText("Quippy Attitude")
+        f.TitleText:SetText("Quippy Attitude — Voice & Phrasing")
     end
     table.insert(UISpecialFrames, "QuippyAttitudeFrame")
 
@@ -1552,20 +1786,31 @@ local function ensureAttitudeFrame()
 
     local heading = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     heading:SetPoint("TOPLEFT", leftX, y)
-    heading:SetText("Character Attitude")
-    y = y - 20
+    heading:SetText("Character Attitude (All 9 Races)")
+    y = y - 19
 
     local charSub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     charSub:SetPoint("TOPLEFT", leftX, y)
-    charSub:SetTextColor(0.75, 0.78, 0.84)
-    y = y - 24
+    charSub:SetWidth(524)
+    charSub:SetJustifyH("LEFT")
+    charSub:SetTextColor(0.78, 0.82, 0.88)
+    y = y - 16
+
+    local hintSub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hintSub:SetPoint("TOPLEFT", leftX, y)
+    hintSub:SetWidth(524)
+    hintSub:SetJustifyH("LEFT")
+    hintSub:SetTextColor(0.95, 0.82, 0.48)
+    hintSub:SetText("Race shapes WHAT you talk about; Attitude shapes HOW you phrase it. Hover any voice for a sample!")
+    y = y - 22
 
     local cards = {}
-    for _, key in ipairs(ns.ATTITUDE_ORDER) do
+
+    local function createAttitudeCard(key, w, h, xPos, yPos, isFull)
         local meta = ns.ATTITUDE_META[key]
         local card = CreateFrame("Button", nil, f, "BackdropTemplate")
-        card:SetSize(424, 68)
-        card:SetPoint("TOPLEFT", leftX, y)
+        card:SetSize(w, h)
+        card:SetPoint("TOPLEFT", xPos, yPos)
         card:SetBackdrop({
             bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -1574,27 +1819,20 @@ local function ensureAttitudeFrame()
         })
 
         local nameTxt = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        nameTxt:SetPoint("TOPLEFT", 12, -8)
+        nameTxt:SetPoint("TOPLEFT", 11, -8)
         card.nameTxt = nameTxt
 
         local badgeTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        badgeTxt:SetPoint("TOPRIGHT", -12, -9)
+        badgeTxt:SetPoint("TOPRIGHT", -10, -9)
         card.badgeTxt = badgeTxt
 
         local descTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        descTxt:SetPoint("TOPLEFT", 12, -25)
-        descTxt:SetWidth(400)
+        descTxt:SetPoint("TOPLEFT", 11, -25)
+        descTxt:SetWidth(w - 22)
         descTxt:SetJustifyH("LEFT")
         descTxt:SetTextColor(0.84, 0.86, 0.90)
-        descTxt:SetText(meta.desc)
-
-        local exTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        exTxt:SetPoint("TOPLEFT", 12, -48)
-        exTxt:SetWidth(400)
-        exTxt:SetJustifyH("LEFT")
-        exTxt:SetTextColor(0.95, 0.82, 0.48)
-        exTxt:SetText(meta.example)
-        card.exTxt = exTxt
+        descTxt:SetText(isFull and meta.desc or (meta.shortDesc or meta.desc))
+        card.descTxt = descTxt
 
         card:SetScript("OnClick", function()
             ns.SetCharAttitude(key)
@@ -1603,24 +1841,62 @@ local function ensureAttitudeFrame()
         end)
         card:SetScript("OnEnter", function(self)
             if ns.GetCharAttitude() ~= key then
-                self:SetBackdropColor(0.14, 0.14, 0.18, 0.95)
+                self:SetBackdropColor(0.15, 0.14, 0.19, 0.96)
+            end
+            if GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:ClearLines()
+                GameTooltip:AddLine(meta.label .. " Attitude", 1.0, 0.82, 0.25)
+                GameTooltip:AddLine(meta.desc, 0.92, 0.94, 0.96, true)
+                if meta.example and meta.example ~= "" then
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine("Sample:", 0.72, 0.78, 0.86)
+                    GameTooltip:AddLine(meta.example, 0.98, 0.86, 0.52, true)
+                end
+                GameTooltip:Show()
             end
         end)
         card:SetScript("OnLeave", function(self)
             if ns.GetCharAttitude() ~= key then
                 self:SetBackdropColor(0.08, 0.08, 0.11, 0.90)
             end
+            if GameTooltip then GameTooltip:Hide() end
         end)
 
         cards[key] = card
-        y = y - 74
+    end
+
+    -- Top full-width card: Auto (Race)
+    createAttitudeCard("AUTO", 524, 54, leftX, y, true)
+    y = y - 62
+
+    -- 2-column x 5-row grid for all 9 playable races + Neutral
+    local gridIdx = 0
+    for _, key in ipairs(ns.ATTITUDE_ORDER) do
+        if key ~= "AUTO" then
+            local col = gridIdx % 2
+            local row = math.floor(gridIdx / 2)
+            local xPos = leftX + col * 268
+            local yPos = y - row * 60
+            createAttitudeCard(key, 256, 54, xPos, yPos, false)
+            gridIdx = gridIdx + 1
+        end
     end
 
     local previewBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    previewBtn:SetSize(150, 24)
+    previewBtn:SetSize(160, 24)
     previewBtn:SetPoint("BOTTOMLEFT", leftX, 14)
     previewBtn:SetText("Preview Attitude Quip")
     previewBtn:SetScript("OnClick", function()
+        local line = ns.GenerateCampfireLine()
+        showToast(line, "campfire")
+    end)
+
+    local previewSkillBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    previewSkillBtn:SetSize(150, 24)
+    previewSkillBtn:SetPoint("LEFT", previewBtn, "RIGHT", 8, 0)
+    previewSkillBtn:SetText("Preview Skill-Up")
+    previewSkillBtn:SetScript("OnClick", function()
         local line = ns.GenerateSkillUpLine("Herbalism", 70)
         showToast(line, "skillup")
     end)
@@ -1644,22 +1920,24 @@ local function ensureAttitudeFrame()
         for _, key in ipairs(ns.ATTITUDE_ORDER) do
             local card = cards[key]
             local meta = ns.ATTITUDE_META[key]
-            local selected = (cur == key)
-            local title = meta.label
-            if key == "AUTO" then
-                title = "Auto (Race)  —  currently " .. autoLbl
-            end
-            card.nameTxt:SetText(title)
-            if selected then
-                card:SetBackdropColor(0.20, 0.15, 0.06, 0.96)
-                card:SetBackdropBorderColor(0.95, 0.72, 0.22, 1)
-                card.nameTxt:SetTextColor(1.0, 0.85, 0.35)
-                card.badgeTxt:SetText("|cff10b981ACTIVE|r")
-            else
-                card:SetBackdropColor(0.08, 0.08, 0.11, 0.90)
-                card:SetBackdropBorderColor(0.32, 0.34, 0.40, 0.85)
-                card.nameTxt:SetTextColor(0.90, 0.90, 0.92)
-                card.badgeTxt:SetText("")
+            if card and meta then
+                local selected = (cur == key)
+                local title = meta.label
+                if key == "AUTO" then
+                    title = "Auto (Race)  —  currently " .. autoLbl
+                end
+                card.nameTxt:SetText(title)
+                if selected then
+                    card:SetBackdropColor(0.20, 0.15, 0.06, 0.96)
+                    card:SetBackdropBorderColor(0.95, 0.72, 0.22, 1)
+                    card.nameTxt:SetTextColor(1.0, 0.85, 0.35)
+                    card.badgeTxt:SetText("|cff10b981ACTIVE|r")
+                else
+                    card:SetBackdropColor(0.08, 0.08, 0.11, 0.90)
+                    card:SetBackdropBorderColor(0.32, 0.34, 0.40, 0.85)
+                    card.nameTxt:SetTextColor(0.90, 0.90, 0.92)
+                    card.badgeTxt:SetText("")
+                end
             end
         end
     end
