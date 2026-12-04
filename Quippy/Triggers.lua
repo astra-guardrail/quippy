@@ -291,6 +291,51 @@ local function resetToastHideTimer(f, delayOverride)
     end)
 end
 
+local function dismissToast(f)
+    f = f or toastFrame
+    pendingLine = nil
+    cancelToastHideTimer()
+    if not f then return end
+    if InCombatLockdown() then
+        f.hideAfterCombat = true
+    else
+        f.hideAfterCombat = false
+        if f.channelMenu then f.channelMenu:Hide() end
+        if f.typeMenu then f.typeMenu:Hide() end
+        f:Hide()
+    end
+end
+
+-- Auto-dismiss the toast the instant our pending quip actually lands in chat
+-- (handles ActionButtonUseKeyDown=1, keybinds, or mouse drifting off Say before mouse-up!)
+local function onOwnChatSpoken(_, msg, sender)
+    if not pendingLine or not toastFrame or not toastFrame:IsShown() then return end
+    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+    local me = ns.SafeStr(UnitName("player"), "")
+    if sender and not ns.IsSecret(sender) and type(sender) == "string" and me ~= "" then
+        local shortSender = sender:gsub("%-.*$", "")
+        if shortSender ~= me then return end
+    end
+    local cleanPending = sanitizeChatLine(pendingLine)
+    if msg == cleanPending or msg == pendingLine then
+        dismissToast(toastFrame)
+    end
+end
+
+for _, ev in ipairs({
+    "CHAT_MSG_SAY",
+    "CHAT_MSG_YELL",
+    "CHAT_MSG_EMOTE",
+    "CHAT_MSG_PARTY",
+    "CHAT_MSG_PARTY_LEADER",
+    "CHAT_MSG_GUILD",
+    "CHAT_MSG_RAID",
+    "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_CHANNEL",
+}) do
+    ns.RegisterEvent(ev, onOwnChatSpoken)
+end
+
 -- Cozy floating toast banner:
 -- Uses SecureActionButtonTemplate with RegisterForClicks("AnyDown", "AnyUp") + useOnKeyDown=false
 -- so Blizzard's native /s macro engine speaks the line cleanly AND PostClick hides the modal on mouse-up.
@@ -351,14 +396,7 @@ local function ensureToastFrame()
     closeTxt:SetTextColor(0.75, 0.68, 0.58, 1)
     closeTxt:SetText("X")
     closeX:SetScript("OnClick", function()
-        pendingLine = nil
-        if InCombatLockdown() then
-            f.hideAfterCombat = true
-        else
-            if f.channelMenu then f.channelMenu:Hide() end
-            if f.typeMenu then f.typeMenu:Hide() end
-            f:Hide()
-        end
+        dismissToast(f)
     end)
 
     -- Auto-trigger info "?" badge (shown only when Quippy pops up automatically)
@@ -460,14 +498,7 @@ local function ensureToastFrame()
         if db.settings and db.settings.channel == "SELF" and pendingLine then
             ns.Print('"' .. pendingLine .. '"')
         end
-        pendingLine = nil
-        if InCombatLockdown() then
-            f.hideAfterCombat = true
-        else
-            if f.channelMenu then f.channelMenu:Hide() end
-            if f.typeMenu then f.typeMenu:Hide() end
-            f:Hide()
-        end
+        dismissToast(f)
     end)
     sayBtn:SetPoint("BOTTOMLEFT", 10, 8)
     f.sayBtn = sayBtn
@@ -524,13 +555,7 @@ local function ensureToastFrame()
             if chDef.key == "SELF" and pendingLine then
                 ns.Print('"' .. pendingLine .. '"')
             end
-            pendingLine = nil
-            if InCombatLockdown() then
-                f.hideAfterCombat = true
-            else
-                menu:Hide()
-                f:Hide()
-            end
+            dismissToast(f)
         end)
         f.channelMenuBtns[#f.channelMenuBtns + 1] = { btn = cb, slash = chDef.slash, key = chDef.key }
     end
@@ -642,14 +667,7 @@ local function ensureToastFrame()
     end)
 
     local dismissBtn = mkBtn("Dismiss", 76, function()
-        pendingLine = nil
-        if InCombatLockdown() then
-            f.hideAfterCombat = true
-        else
-            menu:Hide()
-            typeMenu:Hide()
-            f:Hide()
-        end
+        dismissToast(f)
     end)
     dismissBtn:SetPoint("BOTTOMRIGHT", -10, 8)
 
