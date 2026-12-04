@@ -908,6 +908,77 @@ local function onWellFedTriggered(auraName)
     ns.SpeakLine(line, false, "food", reason)
 end
 
+local eatDrinkSessionFired = false
+local pendingFullEatDrink = nil -- "eat" or "drink" when waiting to reach >=90% HP/Mana
+
+local function getEatDrinkFillRatio(kind)
+    if kind == "drink" then
+        local cur = UnitPower and ns.SafeNum(UnitPower("player", 0), 0) or 0
+        local max = UnitPowerMax and ns.SafeNum(UnitPowerMax("player", 0), 0) or 0
+        if max <= 0 then return 1.0 end
+        return cur / max
+    else
+        local cur = UnitHealth and ns.SafeNum(UnitHealth("player"), 0) or 0
+        local max = UnitHealthMax and ns.SafeNum(UnitHealthMax("player"), 0) or 0
+        if max <= 0 then return 1.0 end
+        return cur / max
+    end
+end
+
+local function fireEatDrinkQuip(kind, phase, extraReason)
+    if not isTriggerEnabled("eatdrink") then return false end
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return false end
+    if not tryConsumeGlobalCooldown() then return false end
+
+    local now = time()
+    local _, stats = ns.EnsureDB()
+    local line = ns.GenerateEatDrinkLine(kind, phase)
+    local reason = extraReason or ((kind == "drink") and "Started drinking" or "Started eating")
+    if stats.lastConsumedItem and stats.lastConsumedItem ~= "" and (now - (stats.lastConsumedAt or 0)) <= 25 then
+        reason = reason .. " (Item: " .. stats.lastConsumedItem .. ")"
+    end
+    eatDrinkSessionFired = true
+    pendingFullEatDrink = nil
+    ns.SpeakLine(line, false, kind, reason)
+    return true
+end
+
+local function checkPendingEatDrinkFull(kind)
+    if not pendingFullEatDrink or pendingFullEatDrink ~= kind or eatDrinkSessionFired then return end
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        pendingFullEatDrink = nil
+        return
+    end
+    -- Confirm the player is still actually eating/drinking
+    if (kind == "drink" and not wasDrinking) or (kind == "eat" and not wasEating) then
+        pendingFullEatDrink = nil
+        return
+    end
+    if getEatDrinkFillRatio(kind) >= 0.90 then
+        local reason = (kind == "drink") and "Finished drinking (>=90% mana)" or "Finished eating (>=90% health)"
+        fireEatDrinkQuip(kind, "full", reason)
+    end
+end
+
+ns.RegisterEvent("UNIT_POWER_UPDATE", function(_, unit, powerType)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    if pendingFullEatDrink == "drink" then
+        checkPendingEatDrinkFull("drink")
+    end
+end)
+
+ns.RegisterEvent("UNIT_HEALTH", function(_, unit)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    if pendingFullEatDrink == "eat" then
+        checkPendingEatDrinkFull("eat")
+    end
+end)
+
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    pendingFullEatDrink = nil
+    eatDrinkSessionFired = false
+end)
+
 local function onEatDrinkTriggered(kind)
     if ns.RefreshBagConsumablesNow then ns.RefreshBagConsumablesNow() end
     local now = time()
@@ -923,15 +994,21 @@ local function onEatDrinkTriggered(kind)
             stats.mealsEaten = (stats.mealsEaten or 0) + 1
         end
     end
-    if not isTriggerEnabled("eatdrink") then return end
-    if not tryConsumeGlobalCooldown() then return end
 
-    local line = ns.GenerateEatDrinkLine(kind)
-    local reason = (kind == "drink") and "Gained Drinking aura" or "Gained Eating aura"
-    if stats.lastConsumedItem and stats.lastConsumedItem ~= "" and (now - (stats.lastConsumedAt or 0)) <= 12 then
-        reason = reason .. " (Item: " .. stats.lastConsumedItem .. ")"
+    -- Only ever trigger AT MOST ONE eat/drink quip per sit session (either Start OR >=90% Full, never both!)
+    if eatDrinkSessionFired or pendingFullEatDrink then return end
+    if not isTriggerEnabled("eatdrink") then return end
+
+    local ratio = getEatDrinkFillRatio(kind)
+    -- If starting below 88% HP/Mana, 50% wait for >=90% Refreshed quip, 50% speak Start quip now;
+    -- if already >=88% full (or non-mana class drinking), only Start makes sense.
+    if ratio < 0.88 and math.random() < 0.50 then
+        pendingFullEatDrink = kind
+        return
     end
-    ns.SpeakLine(line, false, kind, reason)
+
+    local reason = (kind == "drink") and "Started drinking" or "Started eating"
+    fireEatDrinkQuip(kind, "start", reason)
 end
 
 local function onPolymorphTriggered(spellName)
@@ -1168,6 +1245,8 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
     wasAtCampfire = hasCampfire
 
     if hasWellFed and not wasWellFed then
+        pendingFullEatDrink = nil
+        eatDrinkSessionFired = true
         onWellFedTriggered(wellFedName)
     elseif hasDrinking and not wasDrinking then
         onEatDrinkTriggered("drink")
@@ -1177,6 +1256,14 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
     wasWellFed = hasWellFed
     wasEating = hasEating
     wasDrinking = hasDrinking
+
+    -- Reset eat/drink session state once the player stops both eating and drinking
+    if not hasEating and not hasDrinking then
+        pendingFullEatDrink = nil
+        eatDrinkSessionFired = false
+    elseif pendingFullEatDrink then
+        checkPendingEatDrinkFull(pendingFullEatDrink)
+    end
 end)
 
 -- Flight Path 3-phase auto-triggers (Takeoff -> Mid-flight on long flights -> Approach on destination zone entry)

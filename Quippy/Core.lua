@@ -808,26 +808,103 @@ function ns.GenerateFoodLine()
     return ns.ApplyAttitudeTone(line, att), cat
 end
 
--- General Eating / Drinking anything line picker (from Data_EatDrink.lua)
---   10% Accurate item-named template inserting the real food/drink name you just consumed
---   25% Templated lines (20% of these roll a Party Member or Nearby Mob template, rerolling if unqualified)
---   65% Generic eat/drink lines (never assume a wrong food or drink item)
--- kind = "eat", "drink", or nil (either)
-function ns.GenerateEatDrinkLine(kind)
+-- Shared case-insensitive substring helper used by phase-aware Eat/Drink & Flight pickers
+local function hasAnyKeyword(low, list)
+    for i = 1, #list do
+        if low:find(list[i], 1, true) then return true end
+    end
+    return false
+end
+
+-- Phase keyword guards so starting a meal/drink NEVER says "refreshed/restored"
+-- and reaching >=90% full NEVER says "hold on / just starting"!
+local EATDRINK_FULL_WORDS = {
+    "refreshed", "refreshing", "restored", "full again", "back to full", "hit the spot",
+    "hits the spot", "hit the mark", "much better", "good as new", "ready to march",
+    "ready for the road", "back on my feet", "strength returns", "vigor returns",
+    "strength is back", "brim with mana", "fresh surge", "quenched", "revived",
+    "recharged", "rejuvenated", "replenished", "topped off", "clear enough", "all mended",
+    "ready to press", "back in action", "fighting form", "completely revived",
+}
+
+local EATDRINK_START_WORDS = {
+    "one moment", "hold on", "hold a", "hold the", "pause", "pausing", "give me a",
+    "wait a", "wait up", "moment please", "taking a", "grabbing a", "quick bite",
+    "quick sip", "before we", "while i", "let me", "allow me", "spare me a",
+    "uncork", "unstopper", "chewing", "nibbling", "sipping", "gulping", "parched",
+    "empty stomach", "dry throat", "halfway through", "mouth is full", "grant me",
+}
+
+local function pickEatDrinkPhasePool(pool, ctx, phase, requireFull)
+    if not pool or #pool == 0 then return nil end
+    local eligible = {}
+    for i = 1, #pool do
+        local rendered = ns.RenderTemplate(pool[i], ctx)
+        if rendered then
+            local low = rendered:lower()
+            local isFull = hasAnyKeyword(low, EATDRINK_FULL_WORDS)
+            local isStart = hasAnyKeyword(low, EATDRINK_START_WORDS)
+            if requireFull then
+                if isFull and not isStart then
+                    eligible[#eligible + 1] = rendered
+                end
+            elseif phase == "start" then
+                if not isFull then
+                    eligible[#eligible + 1] = rendered
+                end
+            else
+                -- full
+                if not isStart then
+                    eligible[#eligible + 1] = rendered
+                end
+            end
+        end
+    end
+    return ns.PickRandom(eligible)
+end
+
+-- General Eating / Drinking anything line picker (from Data_EatDrink.lua + 9 Attitudes)
+--   kind  = "eat", "drink", or nil (either)
+--   phase = "start" (just sat down) | "full" (reached >=90% health/mana) | nil (preview/either)
+function ns.GenerateEatDrinkLine(kind, phase)
     local ctx = ns.BuildSpeechContext()
     local att = ns.GetEffectiveAttitude(ctx)
-    if att ~= "NEUTRAL" and math.random() < 0.70 then
-        local aLine = pickAttitudePool(att, (kind == "drink") and "DRINK" or "EAT", ctx)
-        if aLine then return aLine, kind or "eatdrink" end
-    end
     local E = ns.EatDrinkLines
-    if not E then return ns.ApplyAttitudeTone("Quick refreshment break—back in a moment!", att) end
+    if not phase then
+        phase = (math.random() < 0.70) and "start" or "full"
+    end
+    local resolvedKind = kind or ((math.random() < 0.50) and "eat" or "drink")
 
-    -- 10% draw: insert exact consumed food or drink item name if accurately known
+    -- Phase: FULL (>=90% restored / refreshed!)
+    if phase == "full" then
+        local A = (att ~= "NEUTRAL") and ns.AttitudeQuips and ns.AttitudeQuips[att] or nil
+        if A and math.random() < 0.35 then
+            local aPool = (resolvedKind == "drink") and A.DRINK or A.EAT
+            local aFull = pickEatDrinkPhasePool(aPool, ctx, "full", true)
+            if aFull then return aFull, resolvedKind end
+        end
+        if E then
+            local fullPool = (resolvedKind == "drink") and E.DrinkFull or E.EatFull
+            local fLine = ns.PickTemplatedLine(fullPool, ctx)
+            if fLine then return ns.ApplyAttitudeTone(fLine, att), resolvedKind end
+        end
+        return ns.ApplyAttitudeTone("Refreshed and restored—ready for the road again!", att), resolvedKind
+    end
+
+    -- Phase: START (just sat down to eat or drink — NEVER says "refreshed/restored"!)
+    if att ~= "NEUTRAL" and math.random() < 0.65 then
+        local A = ns.AttitudeQuips and ns.AttitudeQuips[att]
+        local aPool = A and ((resolvedKind == "drink") and A.DRINK or A.EAT)
+        local aLine = pickEatDrinkPhasePool(aPool, ctx, "start", false)
+        if aLine then return aLine, resolvedKind end
+    end
+    if not E then return ns.ApplyAttitudeTone("Quick refreshment break—back in a moment!", att), resolvedKind end
+
+    -- 10% draw: insert exact consumed food or drink item name if accurately known (start-safe!)
     if math.random() < 0.10 then
-        local itemPool = (kind == "drink") and E.DrinkItemTemplates or E.EatItemTemplates
+        local itemPool = (resolvedKind == "drink") and E.DrinkItemTemplates or E.EatItemTemplates
         if itemPool then
-            local itemLine = ns.PickTemplatedLine(itemPool, ctx)
+            local itemLine = pickEatDrinkPhasePool(itemPool, ctx, "start", false)
             if itemLine then return ns.ApplyAttitudeTone(itemLine, att), "eatdrink_item" end
         end
     end
@@ -835,23 +912,16 @@ function ns.GenerateEatDrinkLine(kind)
     -- 25% chance to use a templated line (with 20% of those rolling party-member / nearby-mob context)
     if math.random() < 0.25 then
         if math.random() < 0.20 then
-            local ctxLine = tryRollPartyOrMobEatDrink(kind or "eat", ctx)
+            local ctxLine = tryRollPartyOrMobEatDrink(resolvedKind, ctx)
             if ctxLine then return ns.ApplyAttitudeTone(ctxLine, att), "eatdrink_context" end
         end
-        local tpl = ns.PickTemplatedLine(E.Templates, ctx)
+        local tpl = pickEatDrinkPhasePool(E.Templates, ctx, "start", false)
         if tpl then return ns.ApplyAttitudeTone(tpl, att), "eatdrink_data" end
     end
 
-    if kind == "drink" then
-        return ns.ApplyAttitudeTone(ns.PickTemplatedLine(E.Drink, ctx) or ns.PickTemplatedLine(E.Eat, ctx), att), "drink"
-    elseif kind == "eat" then
-        return ns.ApplyAttitudeTone(ns.PickTemplatedLine(E.Eat, ctx) or ns.PickTemplatedLine(E.Drink, ctx), att), "eat"
-    end
-
-    local pool = {}
-    for _, v in ipairs(E.Eat or {}) do pool[#pool + 1] = v end
-    for _, v in ipairs(E.Drink or {}) do pool[#pool + 1] = v end
-    return ns.ApplyAttitudeTone(ns.PickTemplatedLine(pool, ctx) or "Taking a quick bite and sip.", att), "eatdrink"
+    local basePool = (resolvedKind == "drink") and E.Drink or E.Eat
+    local line = pickEatDrinkPhasePool(basePool, ctx, "start", false)
+    return ns.ApplyAttitudeTone(line or "Taking a quick bite and sip—give me a moment.", att), resolvedKind
 end
 
 -- Polymorph quip picker (from Data_Polymorph.lua — 30 lines)
@@ -1365,13 +1435,6 @@ local TAKEOFF_FLIGHT_WORDS = {
     "good-bye", "goodbye", "bye-bye", "shrinking astern", "fading astern", "left behind",
     "brisk climb", "leapt straight",
 }
-
-local function hasAnyKeyword(low, list)
-    for i = 1, #list do
-        if low:find(list[i], 1, true) then return true end
-    end
-    return false
-end
 
 local function pickPhaseFilteredPool(pool, ctx, phase, requireApproach)
     if not pool or #pool == 0 then return nil end
@@ -2044,10 +2107,14 @@ SlashCmdList["QUIP"] = function(msg)
         local line = ns.GenerateFoodLine()
         ns.SpeakLine(line, true, "food")
     elseif cmd == "eat" or cmd == "snack" then
-        local line = ns.GenerateEatDrinkLine("eat")
+        local ph = (arg or ""):lower()
+        ph = (ph == "full" or ph == "done" or ph == "refreshed") and "full" or ((ph == "start") and "start" or nil)
+        local line = ns.GenerateEatDrinkLine("eat", ph)
         ns.SpeakLine(line, true, "eat")
     elseif cmd == "drink" then
-        local line = ns.GenerateEatDrinkLine("drink")
+        local ph = (arg or ""):lower()
+        ph = (ph == "full" or ph == "done" or ph == "refreshed") and "full" or ((ph == "start") and "start" or nil)
+        local line = ns.GenerateEatDrinkLine("drink", ph)
         ns.SpeakLine(line, true, "drink")
     elseif cmd == "poly" or cmd == "sheep" or cmd == "polymorph" then
         local line = ns.GeneratePolymorphLine()
