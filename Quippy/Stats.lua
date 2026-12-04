@@ -235,7 +235,8 @@ function ns.BuildSpeechContext()
     local faction = ns.SafeStr(UnitFactionGroup("player"), "Azeroth")
     local guild = ns.SafeStr(GetGuildInfo and GetGuildInfo("player"), "")
     local money = ns.SafeNum(GetMoney and GetMoney(), 0)
-    local hearth = ns.SafeStr(GetBindLocation and GetBindLocation(), "the inn")
+    local hearthRaw = ns.SafeStr(GetBindLocation and GetBindLocation(), "")
+    local hearth = (hearthRaw ~= "") and hearthRaw or "the inn"
     local zone, subzone, zoneKey, dungeonKey, dungeonName = ns.ResolveZoneInfo()
 
     local topMob, topMobCount = topEntry(stats.mobKills)
@@ -358,6 +359,7 @@ function ns.BuildSpeechContext()
         goldSpent = stats.goldSpentCopper or 0,
         money = money,
         hearthstones = stats.hearthstones or 0,
+        hearthDest = hearthRaw,
         jumps = stats.jumps or 0,
         zonesCount = uniqueZones,
         favZone = favZone,
@@ -378,6 +380,7 @@ function ns.BuildSpeechContext()
         zone = zone,
         subzone = subzone ~= "" and subzone or zone,
         hearth = hearth,
+        hearthDest = hearthRaw,
         dungeon = dungeonName,
         gold = ns.FormatGold(money),
         goldEarned = ns.FormatGold(stats.goldEarnedCopper or 0),

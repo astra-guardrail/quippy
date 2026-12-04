@@ -90,6 +90,7 @@ function ns.EnsureDB()
             polymorph = true,
             skillup = true,
             levelup = true,
+            hearthstone = true,
         },
         skillSteps = {
             gathering = 1,
@@ -102,9 +103,10 @@ function ns.EnsureDB()
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true }
-    elseif s.triggers.levelup == nil then
-        s.triggers.levelup = true
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true }
+    else
+        if s.triggers.levelup == nil then s.triggers.levelup = true end
+        if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -812,6 +814,38 @@ function ns.GenerateLevelUpLine(newLevel)
     return line or string.format("DING %s! Another step up the ladder!", ctx.tokens.level), "levelup"
 end
 
+-- Hearthstone / Astral Recall RP quip generator:
+--   30% of the time (when bind location is known via GetBindLocation), names {hearth} via templated RP lines.
+--   70% of the time (or when bind location is unavailable), draws from 20 standard + 10 race + 10 class RP lines.
+function ns.GenerateHearthstoneLine()
+    local ctx = ns.BuildSpeechContext()
+
+    if ctx.raw.hearthDest and ctx.raw.hearthDest ~= "" and ns.HearthstoneWithDest and math.random() < 0.30 then
+        local destLine = ns.PickTemplatedLine(ns.HearthstoneWithDest, ctx)
+        if destLine then return destLine, "hearthstone" end
+    end
+
+    local pool = {}
+    for _, v in ipairs(ns.HearthstoneStandard or {}) do
+        pool[#pool + 1] = v
+    end
+    local rKey = ctx.raceFile
+    if rKey == "Undead" then rKey = "Scourge" end
+    if ns.HearthstoneByRace and ns.HearthstoneByRace[rKey] then
+        for _, v in ipairs(ns.HearthstoneByRace[rKey]) do
+            pool[#pool + 1] = v
+        end
+    end
+    if ns.HearthstoneByClass and ns.HearthstoneByClass[ctx.classFile] then
+        for _, v in ipairs(ns.HearthstoneByClass[ctx.classFile]) do
+            pool[#pool + 1] = v
+        end
+    end
+
+    local line = ns.PickTemplatedLine(pool, ctx)
+    return line or "The stone warms against my palm... it is time I returned home.", "hearthstone"
+end
+
 -- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
 function ns.GenerateArbitraryLine()
     local ctx = ns.BuildSpeechContext()
@@ -934,6 +968,10 @@ function ns.CountTotalLines()
     total = total + #(ns.LevelUpLines or {})
     total = total + countTbl(ns.LevelUpByClass)
     total = total + countTbl(ns.LevelUpMilestones)
+    total = total + #(ns.HearthstoneStandard or {})
+    total = total + #(ns.HearthstoneWithDest or {})
+    total = total + countTbl(ns.HearthstoneByRace)
+    total = total + countTbl(ns.HearthstoneByClass)
     return total
 end
 
@@ -1004,6 +1042,9 @@ SlashCmdList["QUIP"] = function(msg)
         local lvl = tonumber(arg)
         local line = ns.GenerateLevelUpLine(lvl)
         ns.SpeakLine(line, true, "levelup")
+    elseif cmd == "hearth" or cmd == "hearthstone" or cmd == "hs" or cmd == "recall" then
+        local line = ns.GenerateHearthstoneLine()
+        ns.SpeakLine(line, true, "hearthstone")
     elseif cmd == "toast" or cmd == "show" then
         local line = ns.GenerateArbitraryLine()
         if ns.ShowToast then ns.ShowToast(line, "arbitrary") end
@@ -1038,7 +1079,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|skill <name> <rank>|ding <lvl>")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|skill <name> <rank>|ding <lvl>")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
     end
 end

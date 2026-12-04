@@ -134,9 +134,10 @@ local TRIGGER_LABELS = {
     eat       = "Eat",
     drink     = "Drink",
     polymorph = "Polymorph",
-    skillup   = "Skill-Up",
-    levelup   = "Level Up!",
-    arbitrary = "Random",
+    skillup     = "Skill-Up",
+    levelup     = "Level Up!",
+    hearthstone = "Hearthstone",
+    arbitrary   = "Random",
 }
 
 local function sanitizeChatLine(line)
@@ -401,6 +402,8 @@ local function ensureToastFrame()
             newLine = ns.GenerateSkillUpLine(st.lastSkillName, st.lastSkillRank)
         elseif pendingMode == "levelup" then
             newLine = ns.GenerateLevelUpLine(ns.lastDingLevel or UnitLevel("player"))
+        elseif pendingMode == "hearthstone" then
+            newLine = ns.GenerateHearthstoneLine()
         elseif pendingMode == "arbitrary" then
             newLine = ns.GenerateArbitraryLine()
         else
@@ -677,6 +680,38 @@ ns.RegisterEvent("PLAYER_LEVEL_UP", function(_, newLevel)
     ns.SpeakLine(line, false, "levelup")
 end)
 
+-- Hearthstone / Astral Recall cast-start trigger: pops immediately as the 10s cast begins
+-- so you can click [Say] before teleporting away! Bypasses the 60s global cooldown.
+local lastHearthQuipAt = 0
+ns.RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    if not isTriggerEnabled("hearthstone") then return end
+    if InCombatLockdown() then return end
+
+    local id = ns.SafeNum(spellID, 0)
+    local sName = ""
+    if id > 0 then
+        if C_Spell and C_Spell.GetSpellName then
+            sName = ns.SafeStr(C_Spell.GetSpellName(id), "")
+        elseif GetSpellInfo then
+            sName = ns.SafeStr(GetSpellInfo(id), "")
+        end
+    end
+    local low = sName:lower()
+    local isHearth = (id == 8690) or (id == 556)
+        or (low:find("hearthstone", 1, true) ~= nil)
+        or (low == "astral recall")
+    if not isHearth then return end
+
+    local now = time()
+    if (now - lastHearthQuipAt) < 12 then return end
+    lastHearthQuipAt = now
+    lastAutoQuipAt = now
+
+    local line = ns.GenerateHearthstoneLine()
+    ns.SpeakLine(line, false, "hearthstone")
+end)
+
 -- Polymorph cast trigger
 ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if ns.IsSecret(unit) or unit ~= "player" then return end
@@ -873,12 +908,13 @@ local function buildOptionsContents(parent, isStandalone)
     y = y - 20
 
     local trigDefs = {
-        { key = "campfire",  label = "Campfire Resting",        col = 0, row = 0 },
-        { key = "food",      label = "Well-Fed (+5% XP) Feast", col = 1, row = 0 },
-        { key = "eatdrink",  label = "Eat / Drink Anything",    col = 0, row = 1 },
-        { key = "polymorph", label = "Polymorph Casts",         col = 1, row = 1 },
-        { key = "skillup",   label = "Skill-Ups & Milestones",  col = 0, row = 2 },
-        { key = "levelup",   label = "Level-Ups (Ding!)",       col = 1, row = 2 },
+        { key = "campfire",    label = "Campfire Resting",        col = 0, row = 0 },
+        { key = "food",        label = "Well-Fed (+5% XP) Feast", col = 1, row = 0 },
+        { key = "eatdrink",    label = "Eat / Drink Anything",    col = 0, row = 1 },
+        { key = "polymorph",   label = "Polymorph Casts",         col = 1, row = 1 },
+        { key = "skillup",     label = "Skill-Ups & Milestones",  col = 0, row = 2 },
+        { key = "levelup",     label = "Level-Ups (Ding!)",       col = 1, row = 2 },
+        { key = "hearthstone", label = "Hearthstone / Recall",    col = 0, row = 3 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -891,7 +927,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 210, y - td.row * 24)
     end
-    y = y - 82
+    y = y - 106
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -968,7 +1004,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(440, 490)
+    f:SetSize(440, 514)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
