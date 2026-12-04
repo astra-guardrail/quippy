@@ -192,6 +192,26 @@ local function updateToastButtons(f, line)
     end
 end
 
+local function resetToastHideTimer(f)
+    if toastHideTimer then
+        toastHideTimer:Cancel()
+        toastHideTimer = nil
+    end
+    if not f then return end
+    local db = ns.EnsureDB()
+    local hideSec = (db.settings and db.settings.toastDuration) or 25
+    toastHideTimer = C_Timer.NewTimer(hideSec, function()
+        if f:IsShown() then
+            if InCombatLockdown() then
+                f.hideAfterCombat = true
+            else
+                if f.channelMenu then f.channelMenu:Hide() end
+                f:Hide()
+            end
+        end
+    end)
+end
+
 -- Cozy floating toast banner:
 -- Uses SecureActionButtonTemplate with RegisterForClicks("AnyDown", "AnyUp") + useOnKeyDown=false
 -- so Blizzard's native /s macro engine speaks the line cleanly AND PostClick hides the modal on mouse-up.
@@ -370,20 +390,7 @@ local function ensureToastFrame()
             menu:Hide()
         else
             menu:Show()
-            -- Extend toast timeout while choosing a channel
-            if toastHideTimer then toastHideTimer:Cancel() end
-            local db = ns.EnsureDB()
-            local hideSec = (db.settings and db.settings.toastDuration) or 25
-            toastHideTimer = C_Timer.NewTimer(hideSec, function()
-                if f:IsShown() then
-                    if InCombatLockdown() then
-                        f.hideAfterCombat = true
-                    else
-                        menu:Hide()
-                        f:Hide()
-                    end
-                end
-            end)
+            resetToastHideTimer(f)
         end
     end)
 
@@ -412,6 +419,7 @@ local function ensureToastFrame()
         pendingLine = newLine
         f.text:SetText('"' .. newLine .. '"')
         updateToastButtons(f, newLine)
+        resetToastHideTimer(f)
     end)
     rerollBtn:SetPoint("LEFT", menuBtn, "RIGHT", 8, 0)
 
@@ -444,21 +452,7 @@ local function showToast(line, mode)
     if f.channelMenu then f.channelMenu:Hide() end
     updateToastButtons(f, line)
     f:Show()
-
-    if toastHideTimer then
-        toastHideTimer:Cancel()
-    end
-    local db = ns.EnsureDB()
-    local hideSec = (db.settings and db.settings.toastDuration) or 25
-    toastHideTimer = C_Timer.NewTimer(hideSec, function()
-        if f:IsShown() then
-            if InCombatLockdown() then
-                f.hideAfterCombat = true
-            else
-                f:Hide()
-            end
-        end
-    end)
+    resetToastHideTimer(f)
 end
 
 ns.ShowToast = showToast
