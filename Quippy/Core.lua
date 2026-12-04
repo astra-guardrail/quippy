@@ -99,6 +99,8 @@ function ns.EnsureDB()
             sleepingbag = true,
             auction = true,
             innbind = true,
+            partyheal = true,
+            randobuff = true,
         },
         skillSteps = {
             gathering = 1,
@@ -113,7 +115,7 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -123,6 +125,8 @@ function ns.EnsureDB()
         if s.triggers.sleepingbag == nil then s.triggers.sleepingbag = true end
         if s.triggers.auction == nil then s.triggers.auction = true end
         if s.triggers.innbind == nil then s.triggers.innbind = true end
+        if s.triggers.partyheal == nil then s.triggers.partyheal = true end
+        if s.triggers.randobuff == nil then s.triggers.randobuff = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -674,7 +678,31 @@ function ns.PickConversationStarter(ctx)
     return ns.PickRandom(pool)
 end
 
+-- Helper: pick a party-addressed quip when the player is currently grouped with someone!
+local function tryPickPartyQuip(poolKey, ctx, att, chance)
+    if not ctx or not ctx.raw or not ctx.raw.partyMember or ctx.raw.partyMember == "" then
+        return nil
+    end
+    local P = ns.PartyQuips
+    if not P then return nil end
+    if chance and math.random() >= chance then return nil end
+
+    if poolKey == "Campfire" and att and att ~= "NEUTRAL" and P.CampfireAttitude and P.CampfireAttitude[att] and math.random() < 0.50 then
+        local aLine = ns.PickTemplatedLine(P.CampfireAttitude[att], ctx)
+        if aLine then return aLine end
+    end
+
+    local pool = P[poolKey]
+    if not pool then return nil end
+    local line = ns.PickTemplatedLine(pool, ctx)
+    if line then
+        return ns.ApplyAttitudeTone(line, att)
+    end
+    return nil
+end
+
 -- Weighted campfire line picker:
+--   When in a party, 60% chance to speak directly to a party member around the fire!
 --   50% Data-oriented career template
 --   30% Race / Class / Zone / Nearest Dungeon conversation starter (ends in ?)
 --   20% General fireside RP / campfire lore / tall tales
@@ -685,6 +713,10 @@ function ns.GenerateCampfireLine(forceCategory)
         if cLine then return cLine, "campfire" end
     end
     local att = ns.GetEffectiveAttitude(ctx)
+    if not forceCategory then
+        local pLine = tryPickPartyQuip("Campfire", ctx, att, 0.60)
+        if pLine then return pLine, "campfire" end
+    end
     local attWeight = isCrossRaceAttitude(ctx, att) and 0.55 or 0.65
     if att ~= "NEUTRAL" and not forceCategory and math.random() < attWeight then
         local aLine = pickAttitudePool(att, "CAMPFIRE", ctx)
@@ -766,6 +798,8 @@ function ns.GenerateFoodLine()
         if cLine then return cLine, "food" end
     end
     local att = ns.GetEffectiveAttitude(ctx)
+    local pFood = tryPickPartyQuip("Food", ctx, att, 0.35)
+    if pFood then return pFood, "food" end
     if att ~= "NEUTRAL" then
         if math.random() < 0.25 then
             local aItem = pickAttitudePool(att, "FOOD_ITEM", ctx)
@@ -898,6 +932,11 @@ function ns.GenerateEatDrinkLine(kind, phase)
 
     -- Phase: FULL (>=90% restored / refreshed!)
     if phase == "full" then
+        if ctx.raw.partyMember and ctx.raw.partyMember ~= "" and ns.PartyQuips and ns.PartyQuips.EatDrinkFull and math.random() < 0.40 then
+            local pFullPool = (resolvedKind == "drink") and ns.PartyQuips.EatDrinkFull.Drink or ns.PartyQuips.EatDrinkFull.Eat
+            local pFull = ns.PickTemplatedLine(pFullPool, ctx)
+            if pFull then return ns.ApplyAttitudeTone(pFull, att), resolvedKind end
+        end
         local A = (att ~= "NEUTRAL") and ns.AttitudeQuips and ns.AttitudeQuips[att] or nil
         if A and math.random() < 0.35 then
             local aPool = (resolvedKind == "drink") and A.DRINK or A.EAT
@@ -913,6 +952,11 @@ function ns.GenerateEatDrinkLine(kind, phase)
     end
 
     -- Phase: START (just sat down to eat or drink — NEVER says "refreshed/restored"!)
+    if ctx.raw.partyMember and ctx.raw.partyMember ~= "" and E and math.random() < 0.35 then
+        local pPool = (resolvedKind == "drink") and E.PartyDrinkTemplates or E.PartyEatTemplates
+        local pStart = ns.PickTemplatedLine(pPool, ctx)
+        if pStart then return ns.ApplyAttitudeTone(pStart, att), resolvedKind end
+    end
     if att ~= "NEUTRAL" and math.random() < 0.65 then
         local A = ns.AttitudeQuips and ns.AttitudeQuips[att]
         local aPool = A and ((resolvedKind == "drink") and A.DRINK or A.EAT)
@@ -953,6 +997,8 @@ function ns.GeneratePolymorphLine()
         if cLine then return cLine, "polymorph" end
     end
     local att = ns.GetEffectiveAttitude(ctx)
+    local pPoly = tryPickPartyQuip("Polymorph", ctx, att, 0.45)
+    if pPoly then return pPoly, "polymorph" end
     if att ~= "NEUTRAL" and math.random() < 0.75 then
         local aLine = pickAttitudePool(att, "POLYMORPH", ctx)
         if aLine then return aLine, "polymorph" end
@@ -1364,6 +1410,9 @@ function ns.GenerateLevelUpLine(newLevel)
         end
     end
 
+    local pLvl = tryPickPartyQuip("LevelUp", ctx, att, 0.35)
+    if pLvl then return pLvl, "levelup" end
+
     if att ~= "NEUTRAL" and math.random() < 0.75 then
         local aLine = pickAttitudePool(att, "LEVELUP", ctx)
         if aLine then return aLine, "levelup" end
@@ -1392,6 +1441,9 @@ function ns.GenerateHearthstoneLine()
         if cLine then return cLine, "hearthstone" end
     end
     local att = ns.GetEffectiveAttitude(ctx)
+
+    local pHearth = tryPickPartyQuip("Hearthstone", ctx, att, 0.35)
+    if pHearth then return pHearth, "hearthstone" end
 
     if ctx.raw.hearthDest and ctx.raw.hearthDest ~= "" and math.random() < 0.30 then
         if att ~= "NEUTRAL" then
@@ -1621,6 +1673,9 @@ function ns.GenerateTravelLine(forceKind)
         if cLine then return cLine, "travel" end
     end
 
+    local pTravel = tryPickPartyQuip("Travel", ctx, att, 0.35)
+    if pTravel then return pTravel, "travel" end
+
     if att ~= "NEUTRAL" and math.random() < 0.70 then
         local aKey = (kind == "riding") and "TRAVEL_RIDE" or "TRAVEL_RUN"
         local aLine = pickAttitudePool(att, aKey, ctx)
@@ -1642,6 +1697,8 @@ function ns.GenerateCannibalizeLine()
         if cLine then return cLine, "cannibalize" end
     end
     local att = ns.GetEffectiveAttitude(ctx)
+    local pCann = tryPickPartyQuip("Cannibalize", ctx, att, 0.35)
+    if pCann then return pCann, "cannibalize" end
     local C = ns.CannibalizeQuips
     if not C then
         return ns.ApplyAttitudeTone("Waste not, want not—give me a moment to dine in peace.", att), "cannibalize"
@@ -1688,6 +1745,9 @@ function ns.GenerateTransportLine(kind, hubName)
         kind = fallbackKinds[math.random(1, #fallbackKinds)]
     end
     local isRide = (kind:find("_RIDE", 1, true) ~= nil)
+
+    local pTrans = tryPickPartyQuip("Transport", ctx, att, 0.35)
+    if pTrans then return pTrans, "transport" end
 
     if att ~= "NEUTRAL" and math.random() < 0.55 then
         local aLine = pickAttitudePool(att, isRide and "TRANSPORT_RIDE" or "TRANSPORT_WAIT", ctx)
@@ -1890,6 +1950,120 @@ function ns.GenerateInnBindLine(homeOverride, prevOverride)
     return ns.ApplyAttitudeTone(locLine or string.format("From tonight onward, %s is where my hearthstone calls home.", ctx.tokens.hearth), att), "innbind"
 end
 
+-- Party Member Heals You RP quip generator ({healerName}, {healSpell}, kind = "combat" | "hot" | "direct" | nil)
+function ns.GeneratePartyHealLine(healerOverride, spellOverride, kind)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local H = ns.PartyHealQuips
+
+    local healer = (healerOverride and healerOverride ~= "") and healerOverride
+        or (ctx.raw.healerName and ctx.raw.healerName ~= "" and ctx.raw.healerName)
+        or (ctx.raw.partyMember and ctx.raw.partyMember ~= "" and ctx.raw.partyMember)
+        or "my healer"
+    local spell = (spellOverride and spellOverride ~= "") and spellOverride
+        or (ctx.raw.healSpell and ctx.raw.healSpell ~= "" and ctx.raw.healSpell)
+        or ""
+
+    ctx.raw.healerName = healer
+    ctx.tokens.healerName = healer
+    ctx.raw.healSpell = spell
+    ctx.tokens.healSpell = spell
+    if ctx.raw.partyMember == "" then
+        ctx.raw.partyMember = healer
+        ctx.tokens.partyMember = healer
+    end
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("partyheal", ctx)
+        if cLine then return cLine, "partyheal" end
+    end
+
+    if not H then
+        return ns.ApplyAttitudeTone(string.format("My thanks for the mend, %s!", healer), att), "partyheal"
+    end
+
+    -- 50% chance to use bespoke Race-Attitude thank-you when an Attitude is active
+    if att ~= "NEUTRAL" and H.Attitude and H.Attitude[att] and math.random() < 0.50 then
+        local aLine = ns.PickTemplatedLine(H.Attitude[att], ctx)
+        if aLine then return aLine, "partyheal" end
+    end
+
+    local pool
+    if kind == "combat" and H.CombatSave then
+        pool = H.CombatSave
+    elseif kind == "hot" and H.ShieldOrHot then
+        pool = H.ShieldOrHot
+    else
+        pool = H.Direct
+    end
+    local line = ns.PickTemplatedLine(pool, ctx) or ns.PickTemplatedLine(H.Direct, ctx)
+    return ns.ApplyAttitudeTone(line or string.format("My thanks for the mend, %s!", healer), att), "partyheal"
+end
+
+-- Map a friendly buff name to its RP family key
+local function resolveRandoBuffFamily(buffName)
+    local low = (buffName or ""):lower()
+    if low:find("kings", 1, true) then return "KINGS" end
+    if low:find("might", 1, true) then return "MIGHT" end
+    if low:find("wisdom", 1, true) then return "WISDOM" end
+    if low:find("intellect", 1, true) or low:find("brilliance", 1, true) then return "INTELLECT" end
+    if low:find("fortitude", 1, true) then return "FORTITUDE" end
+    if low:find("wild", 1, true) then return "WILD" end
+    if low:find("thorns", 1, true) then return "THORNS" end
+    if low:find("spirit", 1, true) or low:find("shadow protection", 1, true) or low:find("fear ward", 1, true) then return "SPIRIT_SHADOW" end
+    return "UTILITY"
+end
+
+-- Stranger / Rando Drive-By Buff RP quip generator ({buffName}, optional {bufferName})
+function ns.GenerateRandoBuffLine(buffOverride, bufferOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local R = ns.RandoBuffQuips
+
+    local buff = (buffOverride and buffOverride ~= "") and buffOverride
+        or (ctx.raw.buffName and ctx.raw.buffName ~= "" and ctx.raw.buffName)
+        or "blessing"
+    local buffer = (bufferOverride and bufferOverride ~= "") and bufferOverride
+        or (ctx.raw.bufferName and ctx.raw.bufferName ~= "" and ctx.raw.bufferName)
+        or ""
+
+    ctx.raw.buffName = buff
+    ctx.tokens.buffName = buff
+    ctx.raw.bufferName = buffer
+    ctx.tokens.bufferName = buffer
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("randobuff", ctx)
+        if cLine then return cLine, "randobuff" end
+    end
+
+    if not R then
+        return ns.ApplyAttitudeTone(string.format("My thanks for the %s, kind stranger!", buff), att), "randobuff"
+    end
+
+    -- When we caught the passing stranger's name, 55% chance to thank them by name!
+    if buffer ~= "" and R.NamedStranger and math.random() < 0.55 then
+        local nLine = ns.PickTemplatedLine(R.NamedStranger, ctx)
+        if nLine then return ns.ApplyAttitudeTone(nLine, att), "randobuff" end
+    end
+
+    -- 45% chance for buff-specific flavor (Kings, Arcane Intellect, Fortitude, Mark of the Wild, Thorns, etc.)
+    local fam = resolveRandoBuffFamily(buff)
+    if R.ByBuff and R.ByBuff[fam] and math.random() < 0.45 then
+        local bLine = ns.PickTemplatedLine(R.ByBuff[fam], ctx)
+        if bLine then return ns.ApplyAttitudeTone(bLine, att), "randobuff" end
+    end
+
+    -- 55% chance for Race-Attitude drive-by thank-you when an Attitude is active
+    if att ~= "NEUTRAL" and R.Attitude and R.Attitude[att] and math.random() < 0.55 then
+        local aLine = ns.PickTemplatedLine(R.Attitude[att], ctx)
+        if aLine then return aLine, "randobuff" end
+    end
+
+    local line = R.General and ns.PickTemplatedLine(R.General, ctx)
+    return ns.ApplyAttitudeTone(line or string.format("My thanks for the %s, kind stranger!", buff), att), "randobuff"
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -1990,6 +2164,11 @@ function ns.GenerateAttitudePreview()
         { mode = "sleepingbag", fn = function() return ns.GenerateSleepingBagLine() end },
         { mode = "auction",     fn = function() return ns.GenerateAuctionLine() end },
         { mode = "innbind",     fn = function() return ns.GenerateInnBindLine() end },
+        { mode = "partyheal",   fn = function() return ns.GeneratePartyHealLine("Aldric", "Flash Heal", "direct") end },
+        { mode = "randobuff",   fn = function()
+            local sampleBuffs = { "Blessing of Kings", "Arcane Intellect", "Power Word: Fortitude", "Mark of the Wild", "Thorns" }
+            return ns.GenerateRandoBuffLine(sampleBuffs[math.random(1, #sampleBuffs)])
+        end },
         { mode = "food",        fn = function() return ns.GenerateFoodLine() end },
         { mode = "eat",         fn = function() return ns.GenerateEatDrinkLine("eat") end },
         { mode = "drink",       fn = function() return ns.GenerateEatDrinkLine("drink") end },
@@ -2176,6 +2355,9 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.SleepingBagQuips)
     total = total + countTbl(ns.AuctionQuips)
     total = total + countTbl(ns.InnBindQuips)
+    total = total + countTbl(ns.PartyQuips)
+    total = total + countTbl(ns.PartyHealQuips)
+    total = total + countTbl(ns.RandoBuffQuips)
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
     end
@@ -2295,6 +2477,16 @@ SlashCmdList["QUIP"] = function(msg)
         local homeArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
         local line = ns.GenerateInnBindLine(homeArg ~= "" and homeArg or nil)
         ns.SpeakLine(line, true, "innbind")
+    elseif cmd == "heal" or cmd == "healed" or cmd == "partyheal" then
+        local hName, hSpell = (arg or ""):match("^(%S+)%s*(.*)$")
+        hName = (hName and hName ~= "") and hName or nil
+        hSpell = (hSpell and hSpell ~= "") and hSpell or nil
+        local line = ns.GeneratePartyHealLine(hName, hSpell)
+        ns.SpeakLine(line, true, "partyheal")
+    elseif cmd == "buff" or cmd == "randobuff" or cmd == "strangerbuff" then
+        local buffArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local line = ns.GenerateRandoBuffLine(buffArg ~= "" and buffArg or "Blessing of Kings")
+        ns.SpeakLine(line, true, "randobuff")
     elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
         local line = ns.GenerateCannibalizeLine()
         ns.SpeakLine(line, true, "cannibalize")
@@ -2405,7 +2597,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|cannibalize|skill <name> <rank>|ding <lvl>")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|cannibalize|skill <name> <rank>|ding <lvl>")
         ns.Print("  /quip attitude [auto|human|dwarf|nightelf|gnome|skyborne|orc|undead|tauren|troll|neutral] - Open Attitude pane or switch voice")
         ns.Print("  /quip feedback [note] - Save feedback in-game (empty opens feedback box)")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")

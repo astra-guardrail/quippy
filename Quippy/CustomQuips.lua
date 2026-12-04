@@ -27,6 +27,8 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "cannibalize", label = "Cannibalize" },
     { key = "auction",     label = "Auction House" },
     { key = "innbind",     label = "New Inn Home" },
+    { key = "partyheal",   label = "Party Heal" },
+    { key = "randobuff",   label = "Stranger Buff" },
 }
 
 local VALID_TRIGGER_KEYS = {}
@@ -73,6 +75,13 @@ local TRIGGER_ALIASES = {
     ["inn"] = "innbind",
     ["home"] = "innbind",
     ["bind"] = "innbind",
+    ["heal"] = "partyheal",
+    ["healed"] = "partyheal",
+    ["healer"] = "partyheal",
+    ["buff"] = "randobuff",
+    ["stranger"] = "randobuff",
+    ["strangerbuff"] = "randobuff",
+    ["rando"] = "randobuff",
 }
 
 function ns.NormalizeCustomTriggerKey(key)
@@ -617,8 +626,8 @@ local function ensureJSONFrame()
     guide:SetText(
         "How to Import JSON:\n" ..
         "1. Paste JSON below as: (A) Scoped {\"global\":{...}, \"character\":{...}}, (B) Trigger map {\"campfire\":[\"...\"]} (uses current tab), or (C) Plain list [\"line 1\", \"line 2\"] (uses current tab & trigger).\n" ..
-        "2. Valid triggers: general, campfire, food, eat, drink, sleepingbag, hearthstone, flight, transport, travel, skillup, levelup, polymorph, cannibalize, auction, innbind.\n" ..
-        "3. Dynamic tokens you can use: {name} {zone} {subzone} {hearth} {prevHome} {level} {race} {class} {skill} {skillRank} {flightFrom} {flightTo} {sleepPartner} {auctionItem} {auctionPrice} {partyMember} {nearbyMob}."
+        "2. Valid triggers: general, campfire, food, eat, drink, sleepingbag, hearthstone, flight, transport, travel, skillup, levelup, polymorph, cannibalize, auction, innbind, partyheal, randobuff.\n" ..
+        "3. Dynamic tokens you can use: {name} {zone} {subzone} {hearth} {prevHome} {level} {race} {class} {skill} {skillRank} {flightFrom} {flightTo} {sleepPartner} {auctionItem} {auctionPrice} {partyMember} {healerName} {healSpell} {buffName} {bufferName} {nearbyMob}."
     )
     y = y - 92
 
@@ -855,7 +864,7 @@ local function ensureCustomFrame()
 
     y = y - 32
 
-    -- Left Sidebar: Scrollable list of all 16 Triggers
+    -- Left Sidebar: All 18 Triggers
     local sideBg = CreateFrame("Frame", nil, f, "BackdropTemplate")
     sideBg:SetPoint("TOPLEFT", leftX, y)
     sideBg:SetSize(192, 424)
@@ -871,8 +880,8 @@ local function ensureCustomFrame()
     local trigBtns = {}
     for i, def in ipairs(ns.CUSTOM_TRIGGER_LIST) do
         local tb = CreateFrame("Button", nil, sideBg, "BackdropTemplate")
-        tb:SetSize(180, 24)
-        tb:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 25.5)
+        tb:SetSize(180, 21.5)
+        tb:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 22.8)
         tb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
         local lfs = tb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         lfs:SetPoint("LEFT", 8, 0)

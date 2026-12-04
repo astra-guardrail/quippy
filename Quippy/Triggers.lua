@@ -167,6 +167,8 @@ local TRIGGER_LABELS = {
     sleepingbag = "Sleeping Bag",
     auction     = "Auction House",
     innbind     = "New Inn Home",
+    partyheal   = "Party Heal",
+    randobuff   = "Stranger Buff",
     cannibalize = "Cannibalize",
 }
 
@@ -179,6 +181,8 @@ local SELECTABLE_TYPES = {
     { key = "sleepingbag", label = "Sleeping Bag" },
     { key = "auction",     label = "Auction House" },
     { key = "innbind",     label = "New Inn Home" },
+    { key = "partyheal",   label = "Party Heal" },
+    { key = "randobuff",   label = "Stranger Buff" },
     { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
     { key = "data",        label = "Career Story" },
@@ -218,6 +222,10 @@ local function generateLineForMode(mode)
         return ns.GenerateAuctionLine()
     elseif mode == "innbind" then
         return ns.GenerateInnBindLine()
+    elseif mode == "partyheal" then
+        return ns.GeneratePartyHealLine()
+    elseif mode == "randobuff" then
+        return ns.GenerateRandoBuffLine()
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -1795,6 +1803,433 @@ ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
 end)
 
 -- =========================================================================
+-- PARTY HEAL & STRANGER DRIVE-BY BUFF DETECTORS (100% Taint & Secret Safe)
+-- =========================================================================
+
+local PARTY_HEAL_PATTERNS = {
+    "lesser heal", "greater heal", "flash heal", "prayer of healing", "power word: shield",
+    "renew", "desperate prayer", "circle of healing", "penance", "binding heal",
+    "holy light", "flash of light", "lay on hands", "holy shock", "word of glory",
+    "healing wave", "lesser healing wave", "chain heal", "riptide", "healing rain",
+    "healing touch", "regrowth", "rejuvenation", "swiftmend", "tranquility", "wild growth", "lifebloom",
+    "bandage", "first aid", "heal",
+}
+
+local HOT_OR_SHIELD_PATTERNS = {
+    "renew", "rejuvenation", "regrowth", "power word: shield", "lifebloom", "riptide",
+}
+
+local RANDO_BUFF_EXACT = {
+    ["blessing of kings"] = true,
+    ["greater blessing of kings"] = true,
+    ["blessing of might"] = true,
+    ["greater blessing of might"] = true,
+    ["blessing of wisdom"] = true,
+    ["greater blessing of wisdom"] = true,
+    ["blessing of sanctuary"] = true,
+    ["greater blessing of sanctuary"] = true,
+    ["blessing of light"] = true,
+    ["greater blessing of light"] = true,
+    ["blessing of salvation"] = true,
+    ["greater blessing of salvation"] = true,
+    ["blessing of freedom"] = true,
+    ["arcane intellect"] = true,
+    ["arcane brilliance"] = true,
+    ["dampen magic"] = true,
+    ["amplify magic"] = true,
+    ["slow fall"] = true,
+    ["power word: fortitude"] = true,
+    ["prayer of fortitude"] = true,
+    ["divine spirit"] = true,
+    ["prayer of spirit"] = true,
+    ["shadow protection"] = true,
+    ["prayer of shadow protection"] = true,
+    ["fear ward"] = true,
+    ["levitate"] = true,
+    ["power word: shield"] = true,
+    ["renew"] = true,
+    ["mark of the wild"] = true,
+    ["gift of the wild"] = true,
+    ["thorns"] = true,
+    ["rejuvenation"] = true,
+    ["regrowth"] = true,
+    ["unending breath"] = true,
+    ["detect invisibility"] = true,
+    ["detect lesser invisibility"] = true,
+    ["detect greater invisibility"] = true,
+    ["water breathing"] = true,
+    ["water walking"] = true,
+    ["soulstone resurrection"] = true,
+}
+
+local function isPartyHealSpellName(low)
+    if not low or low == "" then return false end
+    if low == "healthstone" or low:find("potion", 1, true) then return false end
+    for i = 1, #PARTY_HEAL_PATTERNS do
+        if low:find(PARTY_HEAL_PATTERNS[i], 1, true) then return true end
+    end
+    return false
+end
+
+local function isHotOrShieldName(low)
+    if not low or low == "" then return false end
+    for i = 1, #HOT_OR_SHIELD_PATTERNS do
+        if low:find(HOT_OR_SHIELD_PATTERNS[i], 1, true) then return true end
+    end
+    return false
+end
+
+local function isRandoBuffName(low)
+    if not low or low == "" then return false end
+    if RANDO_BUFF_EXACT[low] then return true end
+    if low:find("blessing of ", 1, true) or low:find("arcane intellect", 1, true)
+        or low:find("power word: fortitude", 1, true) or low:find("mark of the wild", 1, true) then
+        return true
+    end
+    return false
+end
+
+local function isGroupUnitToken(unit)
+    if not unit or type(unit) ~= "string" then return false end
+    if unit:match("^party%d+$") or unit:match("^raid%d+$") then return true end
+    if UnitInParty then
+        local ok, inP = pcall(UnitInParty, unit)
+        if ok and not ns.IsSecret(inP) and inP then return true end
+    end
+    if UnitInRaid then
+        local ok, inR = pcall(UnitInRaid, unit)
+        if ok and not ns.IsSecret(inR) and inR then return true end
+    end
+    return false
+end
+
+local function cleanUnitName(unit)
+    if not unit or not UnitExists or not UnitExists(unit) then return "" end
+    local nm = UnitName and UnitName(unit)
+    if ns.IsSecret(nm) or type(nm) ~= "string" or nm == "" then return "" end
+    return nm:gsub("%-.*$", "")
+end
+
+local knownHelpfulAuras = {}
+local auraWarmupUntil = 0
+local lastPlayerSpellCastAt = 0
+local lastPlayerSpellCastLow = ""
+local recentPartyBuffCasts = {}
+local recentPartyHealCast = nil
+local lastHealDetectAt = 0
+local lastHealCountAt = 0
+local lastPartyHealQuipAt = 0
+local pendingCombatHeal = nil
+
+local lastRandoBuffCountAt = 0
+local lastRandoBuffQuipAt = 0
+local pendingRandoBuff = nil
+local randoBuffDebounceTimer = nil
+
+local prevPlayerHP = 0
+local prevPlayerMaxHP = 0
+
+local function snapshotCurrentHelpfulAuras()
+    knownHelpfulAuras = {}
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+            local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+            if not aura then break end
+            if not ns.IsSecret(aura) then
+                local aid = ns.SafeNum(aura.auraInstanceID, 0)
+                local nm = ns.SafeStr(aura.name, ""):lower()
+                local sid = ns.SafeNum(aura.spellId, 0)
+                local k = (aid > 0) and ("id:" .. aid) or (sid .. ":" .. nm)
+                knownHelpfulAuras[k] = true
+            end
+        end
+    elseif UnitBuff then
+        for i = 1, 40 do
+            local nm, _, _, _, _, _, _, _, _, sid = UnitBuff("player", i)
+            if not nm then break end
+            if not ns.IsSecret(nm) then
+                local k = ns.SafeNum(sid, 0) .. ":" .. ns.SafeStr(nm, ""):lower()
+                knownHelpfulAuras[k] = true
+            end
+        end
+    end
+end
+
+local function onPartyHealDetected(healerName, spellName, kind)
+    if not healerName or healerName == "" then return end
+    local myName = ns.SafeStr(UnitName("player"), ""):gsub("%-.*$", "")
+    if myName ~= "" and healerName == myName then return end
+
+    local gt = GetTime and GetTime() or time()
+    if (gt - lastHealDetectAt) < 2.0 then return end
+    lastHealDetectAt = gt
+
+    local now = time()
+    ns.lastPartyHeal = { healer = healerName, spell = spellName or "" }
+    if (now - lastHealCountAt) >= 3 then
+        lastHealCountAt = now
+        local _, stats = ns.EnsureDB()
+        stats.partyHealsReceived = (stats.partyHealsReceived or 0) + 1
+    end
+
+    if not isTriggerEnabled("partyheal") then return end
+
+    -- Never pop mid-combat toast spam: queue a heartfelt post-combat thank-you!
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        pendingCombatHeal = { healer = healerName, spell = spellName or "", at = now }
+        return
+    end
+
+    if (now - lastPartyHealQuipAt) < 75 then return end
+    if not canTriggerAutoQuip() then return end
+
+    lastPartyHealQuipAt = now
+    lastAutoQuipAt = now
+    local line = ns.GeneratePartyHealLine(healerName, spellName, kind or "direct")
+    local reason = "Healed by party member " .. healerName
+    if spellName and spellName ~= "" then
+        reason = reason .. " (" .. spellName .. ")"
+    end
+    ns.SpeakLine(line, false, "partyheal", reason)
+end
+
+local function fireRandoBuffQuip(buffName, bufferName)
+    if not isTriggerEnabled("randobuff") then return end
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
+    local now = time()
+    if (now - lastRandoBuffQuipAt) < 45 then return end
+    lastRandoBuffQuipAt = now
+    lastAutoQuipAt = now
+
+    local line = ns.GenerateRandoBuffLine(buffName, bufferName)
+    local reason = "Drive-by buff: " .. (buffName or "Blessing")
+    if bufferName and bufferName ~= "" then
+        reason = reason .. " from " .. bufferName
+    else
+        reason = reason .. " from a passing stranger"
+    end
+    ns.SpeakLine(line, false, "randobuff", reason)
+end
+
+local function onRandoBuffDetected(buffName, bufferName)
+    if not buffName or buffName == "" then return end
+    local now = time()
+    ns.lastRandoBuff = { buff = buffName, buffer = bufferName or "" }
+    if (now - lastRandoBuffCountAt) >= 4 then
+        lastRandoBuffCountAt = now
+        local _, stats = ns.EnsureDB()
+        stats.randoBuffsReceived = (stats.randoBuffsReceived or 0) + 1
+    end
+
+    if not isTriggerEnabled("randobuff") then return end
+
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        pendingRandoBuff = { buff = buffName, buffer = bufferName or "", at = now }
+        return
+    end
+
+    if (now - lastRandoBuffQuipAt) < 45 then return end
+    -- Brief 1.2s debounce so multi-buff chains (Fortitude + Spirit + Shield) pop ONCE cleanly
+    if randoBuffDebounceTimer then return end
+    local capBuff, capBuffer = buffName, bufferName or ""
+    randoBuffDebounceTimer = C_Timer.NewTimer(1.2, function()
+        randoBuffDebounceTimer = nil
+        fireRandoBuffQuip(capBuff, capBuffer)
+    end)
+end
+
+-- Track self-casts + party/raid healer/buffer casts (100% taint-free, no combat log!)
+local function handleUnitSpellCast(_, unit, _, spellID)
+    if ns.IsSecret(unit) or type(unit) ~= "string" then return end
+    local id = ns.SafeNum(spellID, 0)
+    if id <= 0 then return end
+    local sName = ""
+    if C_Spell and C_Spell.GetSpellName then
+        sName = ns.SafeStr(C_Spell.GetSpellName(id), "")
+    elseif GetSpellInfo then
+        sName = ns.SafeStr(GetSpellInfo(id), "")
+    end
+    if sName == "" then return end
+    local low = sName:lower()
+    local gt = GetTime and GetTime() or time()
+
+    if unit == "player" then
+        lastPlayerSpellCastAt = gt
+        lastPlayerSpellCastLow = low
+        return
+    end
+
+    if not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
+    if UnitIsUnit and UnitIsUnit(unit, "player") then return end
+
+    if isRandoBuffName(low) then
+        recentPartyBuffCasts[low] = gt
+    end
+
+    if isPartyHealSpellName(low) then
+        local casterName = cleanUnitName(unit)
+        if casterName ~= "" then
+            local isHot = isHotOrShieldName(low)
+            recentPartyHealCast = { healer = casterName, spell = sName, isHot = isHot, at = gt }
+            -- Direct target attribution when the healer is targeting us
+            local tgt = unit .. "target"
+            if UnitExists and UnitExists(tgt) and UnitIsUnit and UnitIsUnit(tgt, "player") then
+                onPartyHealDetected(casterName, sName, isHot and "hot" or "direct")
+            end
+        end
+    end
+end
+
+ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", handleUnitSpellCast)
+ns.RegisterEvent("UNIT_SPELLCAST_CHANNEL_START", handleUnitSpellCast)
+
+-- Mouseover / AoE party heal correlation via player HP jump right after a party healer cast
+ns.RegisterEvent("UNIT_HEALTH", function(_, unit)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    local hp = ns.SafeNum(UnitHealth and UnitHealth("player"), 0)
+    local maxHP = ns.SafeNum(UnitHealthMax and UnitHealthMax("player"), 0)
+    if prevPlayerMaxHP > 0 and hp > prevPlayerHP and (prevPlayerHP / prevPlayerMaxHP) < 0.96 then
+        local gt = GetTime and GetTime() or time()
+        if recentPartyHealCast and (gt - recentPartyHealCast.at) <= 0.65
+            and (gt - lastPlayerSpellCastAt) > 1.0
+            and not wasEating and not wasDrinking then
+            onPartyHealDetected(recentPartyHealCast.healer, recentPartyHealCast.spell, recentPartyHealCast.isHot and "hot" or "direct")
+        end
+    end
+    prevPlayerHP = hp
+    prevPlayerMaxHP = maxHP
+end)
+
+-- Lightweight player buff diff watcher (works in & out of combat; queues combat heals/buffs cleanly!)
+ns.RegisterEvent("UNIT_AURA", function(_, unit)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
+    local gt = GetTime and GetTime() or time()
+    local nextKeys = {}
+
+    local function inspectAura(key, name, src)
+        nextKeys[key] = true
+        if knownHelpfulAuras[key] then return end
+        if gt < auraWarmupUntil then return end
+        if not name or name == "" then return end
+
+        local low = name:lower()
+        local isHot = isHotOrShieldName(low)
+        local isBuff = isRandoBuffName(low)
+        if not isHot and not isBuff then return end
+
+        -- Ignore self-cast auras
+        if src and not ns.IsSecret(src) then
+            if src == "player" or (UnitIsUnit and UnitIsUnit(src, "player")) then
+                return
+            end
+        end
+        if (gt - lastPlayerSpellCastAt) < 2.0 and lastPlayerSpellCastLow == low then
+            return
+        end
+
+        -- Party / Raid member source?
+        local srcSafe = (src and not ns.IsSecret(src) and type(src) == "string") and src or nil
+        if srcSafe and isGroupUnitToken(srcSafe) then
+            if isHot then
+                local hName = cleanUnitName(srcSafe)
+                if hName ~= "" then
+                    onPartyHealDetected(hName, name, "hot")
+                end
+            end
+            return
+        end
+
+        -- Even when sourceUnit is nil, skip if a party/raid member just cast this buff
+        if IsInGroup and IsInGroup() and recentPartyBuffCasts[low] and (gt - recentPartyBuffCasts[low]) <= 2.5 then
+            return
+        end
+
+        -- Genuine passing stranger (rando) drive-by buff!
+        if isBuff then
+            local bufferName = ""
+            if srcSafe and UnitIsPlayer then
+                local okP, isPl = pcall(UnitIsPlayer, srcSafe)
+                if okP and not ns.IsSecret(isPl) and isPl then
+                    bufferName = cleanUnitName(srcSafe)
+                end
+            end
+            onRandoBuffDetected(name, bufferName)
+        end
+    end
+
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+            local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+            if not aura then break end
+            if not ns.IsSecret(aura) then
+                local aid = ns.SafeNum(aura.auraInstanceID, 0)
+                local nm = ns.SafeStr(aura.name, "")
+                local sid = ns.SafeNum(aura.spellId, 0)
+                local key = (aid > 0) and ("id:" .. aid) or (sid .. ":" .. nm:lower())
+                inspectAura(key, nm, aura.sourceUnit)
+            end
+        end
+    elseif UnitBuff then
+        for i = 1, 40 do
+            local nm, _, _, _, _, _, unitCaster, _, _, sid = UnitBuff("player", i)
+            if not nm then break end
+            if not ns.IsSecret(nm) then
+                local sName = ns.SafeStr(nm, "")
+                local key = ns.SafeNum(sid, 0) .. ":" .. sName:lower()
+                inspectAura(key, sName, unitCaster)
+            end
+        end
+    end
+
+    knownHelpfulAuras = nextKeys
+end)
+
+-- Deliver queued post-combat Party Heal / Rando Buff thank-you once fight ends safely
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if not pendingCombatHeal and not pendingRandoBuff then return end
+    C_Timer.After(1.5, function()
+        if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
+        if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then
+            pendingCombatHeal = nil
+            pendingRandoBuff = nil
+            return
+        end
+        local now = time()
+        if pendingCombatHeal then
+            local ph = pendingCombatHeal
+            pendingCombatHeal = nil
+            if (now - ph.at) <= 60 and isTriggerEnabled("partyheal") and (now - lastPartyHealQuipAt) >= 75 then
+                lastPartyHealQuipAt = now
+                lastAutoQuipAt = now
+                pendingRandoBuff = nil
+                local line = ns.GeneratePartyHealLine(ph.healer, ph.spell, "combat")
+                local reason = "Kept alive in combat by " .. ph.healer
+                if ph.spell and ph.spell ~= "" then
+                    reason = reason .. " (" .. ph.spell .. ")"
+                end
+                ns.SpeakLine(line, false, "partyheal", reason)
+                return
+            end
+        end
+        if pendingRandoBuff then
+            local rb = pendingRandoBuff
+            pendingRandoBuff = nil
+            if (now - rb.at) <= 45 then
+                fireRandoBuffQuip(rb.buff, rb.buffer)
+            end
+        end
+    end)
+end)
+
+-- Snapshot buffs & HP silently on login/reload/zone-in so existing buffs never falsely fire
+ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    auraWarmupUntil = (GetTime and GetTime() or 0) + 4.0
+    snapshotCurrentHelpfulAuras()
+    prevPlayerHP = ns.SafeNum(UnitHealth and UnitHealth("player"), 0)
+    prevPlayerMaxHP = ns.SafeNum(UnitHealthMax and UnitHealthMax("player"), 0)
+end)
+
+-- =========================================================================
 -- WOW-STYLE OPTIONS PANEL (`/quippy` + Blizzard Options -> AddOns -> Quippy)
 -- =========================================================================
 
@@ -1991,6 +2426,8 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "sleepingbag", label = "Sleeping Bag (20s)",         col = 0, row = 5 },
         { key = "auction",     label = "Auction House Listings",     col = 1, row = 5 },
         { key = "innbind",     label = "New Inn Home (Bind)",        col = 0, row = 6 },
+        { key = "partyheal",   label = "Party Member Heals You",     col = 1, row = 6 },
+        { key = "randobuff",   label = "Stranger Drive-By Buffs",    col = 0, row = 7 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -2003,7 +2440,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 236, y - td.row * 24)
     end
-    y = y - 178
+    y = y - 202
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2090,7 +2527,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 678)
+    f:SetSize(500, 702)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)

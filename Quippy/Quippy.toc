@@ -23,6 +23,7 @@ Data_Skills_Combat.lua
 Data_Transport.lua
 Data_SleepingBag.lua
 Data_AuctionInn.lua
+Data_Social.lua
 Data_Attitude_Human.lua
 Data_Attitude_Dwarf.lua
 Data_Attitude_NightElf.lua

@@ -38,6 +38,8 @@ function ns.NewCareerRecord()
         resurrectsCast = 0,
         stealths = 0,
         bubbles = 0,
+        partyHealsReceived = 0,
+        randoBuffsReceived = 0,
 
         -- Campfire, Food & Consumables
         campfiresLit = 0,
@@ -525,6 +527,12 @@ function ns.BuildSpeechContext()
         auctionItem = auctionItem,
         auctionPrice = auctionPrice,
         prevHome = prevHome,
+        healerName = (ns.lastPartyHeal and ns.lastPartyHeal.healer) or "",
+        healSpell = (ns.lastPartyHeal and ns.lastPartyHeal.spell) or "",
+        buffName = (ns.lastRandoBuff and ns.lastRandoBuff.buff) or "",
+        bufferName = (ns.lastRandoBuff and ns.lastRandoBuff.buffer) or "",
+        healsReceived = stats.partyHealsReceived or 0,
+        randoBuffs = stats.randoBuffsReceived or 0,
         jumps = stats.jumps or 0,
         zonesCount = uniqueZones,
         favZone = favZone,
@@ -554,6 +562,12 @@ function ns.BuildSpeechContext()
         auctionItem = auctionItem,
         auctionPrice = auctionPrice,
         prevHome = prevHome,
+        healerName = (ns.lastPartyHeal and ns.lastPartyHeal.healer) or "",
+        healSpell = (ns.lastPartyHeal and ns.lastPartyHeal.spell) or "",
+        buffName = (ns.lastRandoBuff and ns.lastRandoBuff.buff) or "",
+        bufferName = (ns.lastRandoBuff and ns.lastRandoBuff.buffer) or "",
+        healsReceived = ns.FormatNumber(raw.healsReceived),
+        randoBuffs = ns.FormatNumber(raw.randoBuffs),
         dungeon = dungeonName,
         gold = ns.FormatGold(money),
         goldEarned = ns.FormatGold(stats.goldEarnedCopper or 0),
@@ -653,6 +667,10 @@ function ns.PrintCareerSummary()
         ctx.tokens.crafted, ctx.tokens.herbs, ctx.tokens.ores, ctx.tokens.skins, ctx.tokens.fish, ctx.tokens.jumps))
     if r.cannibalizes > 0 then
         ns.Print("  Humanoids Devoured (Cannibalize): " .. ctx.tokens.cannibalizes)
+    end
+    if r.healsReceived > 0 or r.randoBuffs > 0 then
+        ns.Print(string.format("  Social: %s party heals received | %s stranger drive-by buffs",
+            ctx.tokens.healsReceived, ctx.tokens.randoBuffs))
     end
 end
 
