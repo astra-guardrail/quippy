@@ -116,6 +116,7 @@ function ns.EnsureDB()
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
     end
     QuippyDB.chars = QuippyDB.chars or {}
+    QuippyDB.feedback = QuippyDB.feedback or {}
     local key = ns.GetCharKey()
     if not QuippyDB.chars[key] then
         QuippyDB.chars[key] = ns.NewCareerRecord()
@@ -124,6 +125,34 @@ function ns.EnsureDB()
         QuippyDB.chars[key].attitude = "AUTO"
     end
     return QuippyDB, QuippyDB.chars[key]
+end
+
+-- Save an in-game feedback note into QuippyDB.feedback (persists to SavedVariables\Quippy.lua on /reload or logout)
+function ns.AddFeedbackNote(note)
+    note = (note or ""):gsub("^%s*(.-)%s*$", "%1")
+    if note == "" then return nil end
+    local db = ns.EnsureDB()
+    local rLoc = ns.SafeStr(select(1, UnitRace("player")), "")
+    local cLoc = ns.SafeStr(select(1, UnitClass("player")), "")
+    local lvl = ns.SafeNum(UnitLevel("player"), 0)
+    local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+    local id = string.format("%d-%d", time(), #db.feedback + 1)
+    local entry = {
+        id = id,
+        at = date and date("%Y-%m-%d %H:%M:%S") or tostring(time()),
+        char = ns.GetCharKey(),
+        race = rLoc,
+        class = cLoc,
+        level = lvl,
+        zone = z,
+        attitude = ns.GetAttitudeDisplayLabel and ns.GetAttitudeDisplayLabel() or "Auto",
+        lastQuip = ns.lastShownQuip or "",
+        lastMode = ns.lastShownMode or "",
+        lastReason = ns.lastShownReason or "",
+        note = note,
+    }
+    db.feedback[#db.feedback + 1] = entry
+    return entry
 end
 
 -- =========================================================================
@@ -1395,6 +1424,20 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
         local line = ns.GenerateCannibalizeLine()
         ns.SpeakLine(line, true, "cannibalize")
+    elseif cmd == "feedback" or cmd == "fb" or cmd == "bug" or cmd == "note" then
+        local note = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        if note == "" then
+            if ns.ToggleFeedbackPanel then
+                ns.ToggleFeedbackPanel()
+            else
+                ns.Print("Usage: /quip feedback <your note>")
+            end
+        else
+            local entry = ns.AddFeedbackNote(note)
+            if entry then
+                ns.Print("Saved feedback |cff10b981#" .. entry.id .. "|r (auto-picked up after /reload or logout): " .. entry.note)
+            end
+        end
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         if ns.ToggleOptionsPanel then ns.ToggleOptionsPanel() end
     elseif cmd == "campfire" or cmd == "fire" then
@@ -1486,6 +1529,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("  /quippy             - Open the Quippy Options panel")
         ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|run|ride|skill <name> <rank>|ding <lvl>")
         ns.Print("  /quip attitude [auto|neutral|orc|skyborne] - Open Attitude pane or switch voice for this character")
+        ns.Print("  /quip feedback [note] - Save feedback in-game (empty opens feedback box)")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
     end
 end

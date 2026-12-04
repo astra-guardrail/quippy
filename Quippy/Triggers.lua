@@ -681,6 +681,9 @@ local function showToast(line, mode, triggerReason)
     local f = ensureToastFrame()
     pendingLine = line
     pendingMode = mode or "campfire"
+    ns.lastShownQuip = line
+    ns.lastShownMode = pendingMode
+    ns.lastShownReason = triggerReason or ""
 
     local label = (TRIGGER_LABELS[pendingMode] or "Campfire"):upper()
     f.header:SetText("QUIPPY  //  " .. label .. " QUIP")
@@ -1348,11 +1351,21 @@ local function buildOptionsContents(parent, isStandalone)
     end)
 
     local statsBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    statsBtn:SetSize(120, 24)
+    statsBtn:SetSize(112, 24)
     statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 8, 0)
     statsBtn:SetText("Print Stats")
     statsBtn:SetScript("OnClick", function()
         ns.PrintCareerSummary()
+    end)
+
+    local fbBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    fbBtn:SetSize(128, 24)
+    fbBtn:SetPoint("LEFT", statsBtn, "RIGHT", 8, 0)
+    fbBtn:SetText("Send Feedback")
+    fbBtn:SetScript("OnClick", function()
+        if ns.ToggleFeedbackPanel then
+            ns.ToggleFeedbackPanel()
+        end
     end)
 
     local resetBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
@@ -1404,6 +1417,104 @@ end
 
 local blizzOptionsPanel = nil
 local attitudeFrame = nil
+local feedbackFrame = nil
+
+local function ensureFeedbackFrame()
+    if feedbackFrame then return feedbackFrame end
+
+    local f = CreateFrame("Frame", "QuippyFeedbackFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(430, 195)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    if f.TitleText then
+        f.TitleText:SetText("Quippy Feedback")
+    end
+    table.insert(UISpecialFrames, "QuippyFeedbackFrame")
+
+    local prompt = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    prompt:SetPoint("TOPLEFT", 18, -36)
+    prompt:SetWidth(394)
+    prompt:SetJustifyH("LEFT")
+    prompt:SetTextColor(0.84, 0.86, 0.90)
+    prompt:SetText("Type a bug report, quip tweak, or idea (auto-attaches your last quip & character context). Saved on /reload or logout.")
+
+    local boxBg = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    boxBg:SetPoint("TOPLEFT", 18, -68)
+    boxBg:SetSize(394, 72)
+    boxBg:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    boxBg:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
+    boxBg:SetBackdropBorderColor(0.45, 0.40, 0.30, 0.9)
+
+    local eb = CreateFrame("EditBox", "QuippyFeedbackEditBox", boxBg)
+    eb:SetMultiLine(true)
+    eb:SetFontObject("ChatFontNormal")
+    eb:SetWidth(378)
+    eb:SetPoint("TOPLEFT", 8, -8)
+    eb:SetPoint("BOTTOMRIGHT", -8, 8)
+    eb:SetAutoFocus(true)
+    eb:SetMaxLetters(500)
+    f.editBox = eb
+
+    local function submitNote()
+        local txt = eb:GetText() or ""
+        local entry = ns.AddFeedbackNote(txt)
+        if entry then
+            eb:SetText("")
+            f:Hide()
+            ns.Print("Saved feedback |cff10b981#" .. entry.id .. "|r (auto-picked up after /reload or logout): " .. entry.note)
+        else
+            ns.Print("Please type a feedback note before saving.")
+        end
+    end
+
+    eb:SetScript("OnEscapePressed", function() f:Hide() end)
+    eb:SetScript("OnEnterPressed", function(self)
+        if IsShiftKeyDown and IsShiftKeyDown() then
+            self:Insert("\n")
+        else
+            submitNote()
+        end
+    end)
+
+    local saveBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    saveBtn:SetSize(130, 24)
+    saveBtn:SetPoint("BOTTOMLEFT", 18, 14)
+    saveBtn:SetText("Save Feedback")
+    saveBtn:SetScript("OnClick", submitNote)
+
+    local cancelBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    cancelBtn:SetSize(84, 24)
+    cancelBtn:SetPoint("BOTTOMRIGHT", -18, 14)
+    cancelBtn:SetText("Cancel")
+    cancelBtn:SetScript("OnClick", function() f:Hide() end)
+
+    f:SetScript("OnShow", function()
+        eb:SetFocus()
+    end)
+    f:Hide()
+    feedbackFrame = f
+    return f
+end
+
+function ns.ToggleFeedbackPanel()
+    local f = ensureFeedbackFrame()
+    if f:IsShown() then
+        f:Hide()
+    else
+        f:Show()
+    end
+end
 
 function ns.RefreshOptionsPanels()
     if optionsFrame and optionsFrame.Refresh then
