@@ -196,15 +196,28 @@ local SELECTABLE_TYPES = {
     { key = "hearthstone", label = "Hearthstone" },
 }
 
-local function generateLineForMode(mode)
+local function generateLineForMode(mode, isReroll)
     if mode == "food" then
         return ns.GenerateFoodLine()
     elseif mode == "eat" or mode == "drink" then
-        return ns.GenerateEatDrinkLine(mode)
+        local ph = (isReroll and ns.lastEatDrinkContext and ns.lastEatDrinkContext.kind == mode)
+            and ns.lastEatDrinkContext.phase or nil
+        return ns.GenerateEatDrinkLine(mode, ph)
     elseif mode == "polymorph" then
         return ns.GeneratePolymorphLine()
     elseif mode == "skillup" then
-        local sName, sRank = ns.PickAssortedSkill(false)
+        -- Reroll ALWAYS keeps the exact skill & rank that triggered the toast (changes copy, not trigger!)
+        if isReroll then
+            local sc = ns.lastSkillContext
+            if sc and sc.name and sc.name ~= "" and (sc.rank or 0) > 0 then
+                return ns.GenerateSkillUpLine(sc.name, sc.rank)
+            end
+            local _, st = ns.EnsureDB()
+            if st and st.lastSkillName and st.lastSkillName ~= "" and (st.lastSkillRank or 0) > 0 then
+                return ns.GenerateSkillUpLine(st.lastSkillName, st.lastSkillRank)
+            end
+        end
+        local sName, sRank = ns.PickAssortedSkill(true)
         return ns.GenerateSkillUpLine(sName, sRank)
     elseif mode == "levelup" then
         return ns.GenerateLevelUpLine(ns.lastDingLevel or UnitLevel("player"))
@@ -213,19 +226,26 @@ local function generateLineForMode(mode)
     elseif mode == "travel" then
         return ns.GenerateTravelLine()
     elseif mode == "flight" then
-        return ns.GenerateFlightLine()
+        local ph = (isReroll and ns.lastFlightContext) and ns.lastFlightContext.phase or nil
+        return ns.GenerateFlightLine(ph)
     elseif mode == "transport" then
-        return ns.GenerateTransportLine()
+        local tc = isReroll and ns.lastTransportContext or nil
+        return ns.GenerateTransportLine(tc and tc.kind or nil, tc and tc.hub ~= "" and tc.hub or nil)
     elseif mode == "sleepingbag" then
-        return ns.GenerateSleepingBagLine()
+        local sl = isReroll and ns.lastSleepContext or nil
+        return ns.GenerateSleepingBagLine(sl and sl.partner ~= "" and sl.partner or nil)
     elseif mode == "auction" then
-        return ns.GenerateAuctionLine()
+        local ac = isReroll and ns.lastAuctionContext or nil
+        return ns.GenerateAuctionLine(ac and ac.item ~= "" and ac.item or nil, ac and ac.price ~= "" and ac.price or nil)
     elseif mode == "innbind" then
-        return ns.GenerateInnBindLine()
+        local ic = isReroll and ns.lastInnBindContext or nil
+        return ns.GenerateInnBindLine(ic and ic.home ~= "" and ic.home or nil, ic and ic.prev ~= "" and ic.prev or nil)
     elseif mode == "partyheal" then
-        return ns.GeneratePartyHealLine()
+        local hc = isReroll and ns.lastPartyHealContext or nil
+        return ns.GeneratePartyHealLine(hc and hc.healer or nil, hc and hc.spell or nil, hc and hc.kind or nil)
     elseif mode == "randobuff" then
-        return ns.GenerateRandoBuffLine()
+        local bc = isReroll and ns.lastRandoBuffContext or nil
+        return ns.GenerateRandoBuffLine(bc and bc.buff or nil, bc and bc.buffer or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -233,7 +253,7 @@ local function generateLineForMode(mode)
     elseif mode == "data" then
         return ns.GenerateCampfireLine("data")
     elseif mode == "campfire" then
-        return ns.GenerateCampfireLine("fireside")
+        return ns.GenerateCampfireLine()
     elseif mode == "arbitrary" then
         return ns.GenerateArbitraryLine()
     elseif mode == "custom" then
@@ -653,11 +673,17 @@ local function ensureToastFrame()
         end
     end)
 
-    -- 2. "Reroll" button
+    -- 2. "Reroll" button (keeps the exact same trigger & context, retries to guarantee fresh copy!)
     local rerollBtn = mkBtn("Reroll", 72, function()
         if InCombatLockdown() then return end
-        local newLine = generateLineForMode(pendingMode)
+        local prev = pendingLine
+        local newLine = generateLineForMode(pendingMode, true)
+        for _ = 1, 6 do
+            if newLine ~= prev then break end
+            newLine = generateLineForMode(pendingMode, true)
+        end
         pendingLine = newLine
+        ns.lastShownQuip = newLine
         f.text:SetText('"' .. newLine .. '"')
         updateToastButtons(f, newLine)
         resetToastHideTimer(f)

@@ -924,6 +924,7 @@ function ns.GenerateEatDrinkLine(kind, phase)
         phase = (math.random() < 0.70) and "start" or "full"
     end
     local resolvedKind = kind or ((math.random() < 0.50) and "eat" or "drink")
+    ns.lastEatDrinkContext = { kind = resolvedKind, phase = phase }
 
     if ns.TryPickCustomQuip then
         local cLine = ns.TryPickCustomQuip(resolvedKind, ctx)
@@ -1576,6 +1577,7 @@ function ns.GenerateFlightLine(phase)
         local phases = { "takeoff", "midflight", "approach" }
         phase = phases[math.random(1, #phases)]
     end
+    ns.lastFlightContext = { phase = phase }
 
     local hasFrom = ctx.raw.flightFrom and ctx.raw.flightFrom ~= ""
     local hasTo = ctx.raw.flightTo and ctx.raw.flightTo ~= ""
@@ -1744,6 +1746,7 @@ function ns.GenerateTransportLine(kind, hubName)
         local fallbackKinds = { "ZEPPELIN_WAIT", "BOAT_WAIT", "TRAM_WAIT", "ZEPPELIN_RIDE", "BOAT_RIDE", "TRAM_RIDE" }
         kind = fallbackKinds[math.random(1, #fallbackKinds)]
     end
+    ns.lastTransportContext = { kind = kind, hub = ctx.raw.transportHub or "" }
     local isRide = (kind:find("_RIDE", 1, true) ~= nil)
 
     local pTrans = tryPickPartyQuip("Transport", ctx, att, 0.35)
@@ -1783,6 +1786,7 @@ function ns.GenerateSleepingBagLine(partnerOverride)
         ctx.raw.sleepPartner = partner
         ctx.tokens.sleepPartner = partner
     end
+    ns.lastSleepContext = { partner = partner or "" }
 
     if ns.TryPickCustomQuip then
         local cLine = ns.TryPickCustomQuip("sleepingbag", ctx)
@@ -1836,6 +1840,7 @@ function ns.GenerateAuctionLine(itemOverride, priceOverride)
 
     local item = (itemOverride and itemOverride ~= "") and itemOverride or ctx.raw.auctionItem
     local price = (priceOverride and priceOverride ~= "") and priceOverride or ctx.raw.auctionPrice
+    ns.lastAuctionContext = { item = item or "", price = price or "" }
     if item and item ~= "" then
         ctx.raw.auctionItem = item
         ctx.tokens.auctionItem = item
@@ -1924,6 +1929,7 @@ function ns.GenerateInnBindLine(homeOverride, prevOverride)
         ctx.raw.prevHome = ""
         ctx.tokens.prevHome = ""
     end
+    ns.lastInnBindContext = { home = home or "", prev = ctx.raw.prevHome or "" }
 
     if ns.TryPickCustomQuip then
         local cLine = ns.TryPickCustomQuip("innbind", ctx)
@@ -1968,6 +1974,7 @@ function ns.GeneratePartyHealLine(healerOverride, spellOverride, kind)
     ctx.tokens.healerName = healer
     ctx.raw.healSpell = spell
     ctx.tokens.healSpell = spell
+    ns.lastPartyHealContext = { healer = healer, spell = spell, kind = kind }
     if ctx.raw.partyMember == "" then
         ctx.raw.partyMember = healer
         ctx.tokens.partyMember = healer
@@ -2031,6 +2038,7 @@ function ns.GenerateRandoBuffLine(buffOverride, bufferOverride)
     ctx.tokens.buffName = buff
     ctx.raw.bufferName = buffer
     ctx.tokens.bufferName = buffer
+    ns.lastRandoBuffContext = { buff = buff, buffer = buffer }
 
     if ns.TryPickCustomQuip then
         local cLine = ns.TryPickCustomQuip("randobuff", ctx)
@@ -2229,6 +2237,7 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
         ctx.raw.skillRank = tonumber(skillRank)
         ctx.tokens.skillRank = tostring(tonumber(skillRank))
     end
+    ns.lastSkillContext = { name = ctx.raw.skill or "", rank = tonumber(ctx.raw.skillRank) or 0 }
 
     if ns.TryPickCustomQuip then
         local cLine = ns.TryPickCustomQuip("skillup", ctx)
