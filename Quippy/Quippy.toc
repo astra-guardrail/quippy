@@ -2,7 +2,7 @@
 ## Title: Quippy
 ## Notes: 10,000+ in-character RP quips for WoW Forever — 9 playable race Attitudes, route-aware flights, docks/zeppelins/trams, hearthstones, professions, campfires & career stats.
 ## Author: Quippy
-## Version: 1.1.1
+## Version: 1.2.0
 ## X-Curse-Project-ID: 1850843
 ## SavedVariables: QuippyDB
 
@@ -21,6 +21,7 @@ Data_Skills_Gathering1.lua
 Data_Skills_Gathering2.lua
 Data_Skills_Combat.lua
 Data_Transport.lua
+Data_SleepingBag.lua
 Data_Attitude_Human.lua
 Data_Attitude_Dwarf.lua
 Data_Attitude_NightElf.lua

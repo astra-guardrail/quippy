@@ -94,6 +94,7 @@ function ns.EnsureDB()
             flight = true,
             cannibalize = true,
             transport = true,
+            sleepingbag = true,
         },
         skillSteps = {
             gathering = 1,
@@ -106,13 +107,14 @@ function ns.EnsureDB()
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
         if s.triggers.flight == nil then s.triggers.flight = true end
         if s.triggers.cannibalize == nil then s.triggers.cannibalize = true end
         if s.triggers.transport == nil then s.triggers.transport = true end
+        if s.triggers.sleepingbag == nil then s.triggers.sleepingbag = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -1593,6 +1595,57 @@ function ns.GenerateTransportLine(kind, hubName)
     return ns.ApplyAttitudeTone(line or "A brief pause at the landing before the next crossing carries us onward.", att), "transport"
 end
 
+-- Cozy Sleeping Bag RP quip generator (solo + partner-aware when sleeping with someone!)
+function ns.GenerateSleepingBagLine(partnerOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local S = ns.SleepingBagQuips
+    if not S then
+        return ns.ApplyAttitudeTone("Nothing beats curling up inside a warm bedroll under open skies.", att), "sleepingbag"
+    end
+
+    local partner = (partnerOverride and partnerOverride ~= "") and partnerOverride or ctx.raw.sleepPartner
+    if partner and partner ~= "" then
+        ctx.raw.sleepPartner = partner
+        ctx.tokens.sleepPartner = partner
+    end
+
+    local attTbl = (att ~= "NEUTRAL" and S.Attitude and S.Attitude[att]) or nil
+
+    -- When sleeping WITH someone, 80% chance to speak directly to {sleepPartner}!
+    if partner and partner ~= "" and math.random() < 0.80 then
+        if attTbl and attTbl.Partner and math.random() < 0.55 then
+            local aPartner = ns.PickTemplatedLine(attTbl.Partner, ctx)
+            if aPartner then return aPartner, "sleepingbag" end
+        end
+        if S.Partner then
+            local pLine = ns.PickTemplatedLine(S.Partner, ctx)
+            if pLine then return ns.ApplyAttitudeTone(pLine, att), "sleepingbag" end
+        end
+    end
+
+    -- Solo sleeping bag (respects cross-race Attitude vs biological race heritage!)
+    local soloAttWeight = isCrossRaceAttitude(ctx, att) and 0.50 or 0.60
+    if attTbl and attTbl.Solo and math.random() < soloAttWeight then
+        local aSolo = ns.PickTemplatedLine(attTbl.Solo, ctx)
+        if aSolo then return aSolo, "sleepingbag" end
+    end
+
+    local pool = {}
+    for _, v in ipairs(S.Solo or {}) do pool[#pool + 1] = v end
+    local rKey = ctx.raceFile
+    if rKey == "Undead" then rKey = "Scourge" end
+    if rKey and rKey:lower():find("skyborne", 1, true) then rKey = "Skyborne" end
+    if S.ByRace and S.ByRace[rKey] then
+        local reps = isCrossRaceAttitude(ctx, att) and 3 or 2
+        for _ = 1, reps do
+            for _, v in ipairs(S.ByRace[rKey]) do pool[#pool + 1] = v end
+        end
+    end
+    local line = ns.PickTemplatedLine(pool, ctx)
+    return ns.ApplyAttitudeTone(line or "Warm wool, crisp night air, and a welcome pause from the long road.", att), "sleepingbag"
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -1690,6 +1743,7 @@ function ns.GenerateAttitudePreview()
         { mode = "flight",      fn = function() return ns.GenerateFlightLine() end },
         { mode = "travel",      fn = function() return ns.GenerateTravelLine() end },
         { mode = "transport",   fn = function() return ns.GenerateTransportLine() end },
+        { mode = "sleepingbag", fn = function() return ns.GenerateSleepingBagLine() end },
         { mode = "food",        fn = function() return ns.GenerateFoodLine() end },
         { mode = "eat",         fn = function() return ns.GenerateEatDrinkLine("eat") end },
         { mode = "drink",       fn = function() return ns.GenerateEatDrinkLine("drink") end },
@@ -1868,6 +1922,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.FlightQuips)
     total = total + countTbl(ns.CannibalizeQuips)
     total = total + countTbl(ns.TransportQuips)
+    total = total + countTbl(ns.SleepingBagQuips)
     return total
 end
 
@@ -1898,12 +1953,16 @@ SlashCmdList["QUIP"] = function(msg)
     local db = ns.EnsureDB()
 
     if cmd == "" then
-        -- Context-aware plain `/quip`: Flight -> Transport Hub/Ride -> Moving/Travel -> Arbitrary
+        -- Context-aware plain `/quip`: Flight -> Sleeping Bag -> Transport Hub/Ride -> Moving/Travel -> Arbitrary
         local tState = ns.GetTravelState()
+        local inBag = ns.IsInSleepingBag and ns.IsInSleepingBag() or false
         local trKind, trHub = ns.GetCurrentTransportState and ns.GetCurrentTransportState() or nil, nil
         if tState == "flight" then
             local line = ns.GenerateFlightLine()
             ns.SpeakLine(line, true, "flight")
+        elseif inBag then
+            local line = ns.GenerateSleepingBagLine()
+            ns.SpeakLine(line, true, "sleepingbag")
         elseif trKind then
             local line = ns.GenerateTransportLine(trKind, trHub)
             ns.SpeakLine(line, true, "transport")
@@ -1946,6 +2005,10 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "tram" or cmd == "deeprun" then
         local line = ns.GenerateTransportLine(math.random() < 0.5 and "TRAM_WAIT" or "TRAM_RIDE")
         ns.SpeakLine(line, true, "transport")
+    elseif cmd == "sleep" or cmd == "sleepingbag" or cmd == "bag" or cmd == "nap" then
+        local partnerArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local line = ns.GenerateSleepingBagLine(partnerArg ~= "" and partnerArg or nil)
+        ns.SpeakLine(line, true, "sleepingbag")
     elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
         local line = ns.GenerateCannibalizeLine()
         ns.SpeakLine(line, true, "cannibalize")

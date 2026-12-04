@@ -200,6 +200,128 @@ function ns.FindPartyMemberName()
     return candidates[math.random(1, #candidates)]
 end
 
+-- Check whether any unit currently has a Sleeping Bag buff (100% taint & secret safe)
+local function isSleepingBagAuraName(name)
+    if not name or name == "" then return false end
+    local low = name:lower()
+    return (low:find("sleeping bag", 1, true) ~= nil)
+        or (low:find("cozy sleeping", 1, true) ~= nil)
+        or (low:find("bedroll", 1, true) ~= nil)
+end
+
+function ns.UnitHasSleepingBagAura(unit)
+    if not unit or not UnitExists or not UnitExists(unit) then return false end
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+            local aura = C_UnitAuras.GetAuraDataByIndex(unit, i, "HELPFUL")
+            if not aura then break end
+            if not ns.IsSecret(aura) then
+                local nm = ns.SafeStr(aura.name, "")
+                if isSleepingBagAuraName(nm) then return true end
+            end
+        end
+    elseif UnitBuff then
+        for i = 1, 40 do
+            local nm = UnitBuff(unit, i)
+            if not nm then break end
+            if not ns.IsSecret(nm) and isSleepingBagAuraName(ns.SafeStr(nm, "")) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Detect a player you are sharing a Sleeping Bag / sleeping right next to (taint & secret safe)
+--   Priority 1: Nearby living player who ALSO has a Sleeping Bag buff
+--   Priority 2: Friendly living player right beside you (within Trade distance ~8yd) & standing still
+function ns.FindSleepPartnerName()
+    local bagPartners = {}
+    local closePartners = {}
+    local seenBag = {}
+    local seenClose = {}
+    local myName = ns.SafeStr(UnitName("player"), "")
+
+    local function isClose(unit, distIdx)
+        if CheckInteractDistance then
+            local ok, near = pcall(CheckInteractDistance, unit, distIdx or 3)
+            if ok and not ns.IsSecret(near) and near then return true end
+        end
+        return false
+    end
+
+    local function consider(unit)
+        if not UnitExists or not UnitExists(unit) then return end
+        if UnitIsUnit and UnitIsUnit(unit, "player") then return end
+        local isPlayer = UnitIsPlayer and UnitIsPlayer(unit)
+        if ns.IsSecret(isPlayer) or not isPlayer then return end
+        local isDead = UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)
+        if ns.IsSecret(isDead) or isDead then return end
+        local nm = UnitName and UnitName(unit)
+        if ns.IsSecret(nm) or type(nm) ~= "string" or nm == "" or nm == myName then return end
+        nm = nm:gsub("%-.*$", "")
+        if nm == "" then return end
+
+        local hasBag = ns.UnitHasSleepingBagAura(unit)
+        if hasBag then
+            -- Confirm they're nearby (duel/trade range ~10yd, or fallback to UnitInRange)
+            local near = isClose(unit, 3) or isClose(unit, 2)
+            if not near and UnitInRange then
+                local okR, inR = pcall(UnitInRange, unit)
+                if okR and not ns.IsSecret(inR) and inR then near = true end
+            end
+            if near and not seenBag[nm] then
+                seenBag[nm] = true
+                bagPartners[#bagPartners + 1] = nm
+            end
+            return
+        end
+
+        -- Priority 2: friendly player resting/standing still right beside you (~8yd Trade distance)
+        local isFriend = UnitIsFriend and UnitIsFriend("player", unit)
+        if not ns.IsSecret(isFriend) and isFriend and isClose(unit, 2) then
+            local spd = 0
+            if GetUnitSpeed then
+                local okS, s = pcall(GetUnitSpeed, unit)
+                if okS then spd = ns.SafeNum(s, 0) end
+            end
+            if spd < 0.05 and not seenClose[nm] then
+                seenClose[nm] = true
+                closePartners[#closePartners + 1] = nm
+            end
+        end
+    end
+
+    consider("target")
+    consider("mouseover")
+    if IsInRaid and IsInRaid() then
+        for i = 1, 40 do consider("raid" .. i) end
+    elseif IsInGroup and IsInGroup() then
+        for i = 1, 4 do consider("party" .. i) end
+    end
+    if C_NamePlate and C_NamePlate.GetNamePlates then
+        local plates = C_NamePlate.GetNamePlates()
+        if plates and not ns.IsSecret(plates) then
+            for _, plate in ipairs(plates) do
+                local token = plate and plate.namePlateUnitToken
+                if token and not ns.IsSecret(token) then
+                    consider(token)
+                end
+            end
+        end
+    else
+        for i = 1, 40 do consider("nameplate" .. i) end
+    end
+
+    if #bagPartners > 0 then
+        return bagPartners[math.random(1, #bagPartners)]
+    end
+    if #closePartners > 0 then
+        return closePartners[math.random(1, #closePartners)]
+    end
+    return ""
+end
+
 -- Return the character's current Alchemy skill rank (0 if not learned; taint-free & secret-safe)
 function ns.GetPlayerAlchemyRank()
     if GetProfessions and GetProfessionInfo then
@@ -315,6 +437,11 @@ function ns.BuildSpeechContext()
         transportHub = ns.GetCurrentTransportHub() or ""
     end
 
+    local sleepPartner = ""
+    if ns.FindSleepPartnerName then
+        sleepPartner = ns.FindSleepPartnerName() or ""
+    end
+
     local raw = {
         kills = stats.kills or 0,
         topMob = topMob,
@@ -390,6 +517,7 @@ function ns.BuildSpeechContext()
         flightMount = fMount,
         flightMountKey = fMountKey,
         transportHub = transportHub,
+        sleepPartner = sleepPartner,
         jumps = stats.jumps or 0,
         zonesCount = uniqueZones,
         favZone = favZone,
@@ -415,6 +543,7 @@ function ns.BuildSpeechContext()
         flightTo = fTo,
         flightMount = fMount,
         transportHub = transportHub ~= "" and transportHub or (subzone ~= "" and subzone or zone),
+        sleepPartner = sleepPartner,
         dungeon = dungeonName,
         gold = ns.FormatGold(money),
         goldEarned = ns.FormatGold(stats.goldEarnedCopper or 0),

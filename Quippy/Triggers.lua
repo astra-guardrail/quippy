@@ -39,10 +39,15 @@ local CAMPFIRE_PATTERNS = {
     "camp fire",
     "fireside",
     "hearthfire",
-    "sleeping bag",
     "camp tent",
     "bonfire",
     "warmth of the",
+}
+
+local SLEEPING_BAG_PATTERNS = {
+    "sleeping bag",
+    "cozy sleeping",
+    "bedroll",
 }
 
 local WELL_FED_EXACT = {
@@ -80,7 +85,7 @@ end
 
 -- Scan player buffs safely (WoW Forever 16001 C_UnitAuras + issecretvalue guard)
 local function scanPlayerAuras()
-    local hasCampfire, hasWellFed, hasEating, hasDrinking, hasCannibalize = false, false, false, false, false
+    local hasCampfire, hasWellFed, hasEating, hasDrinking, hasCannibalize, hasSleepingBag = false, false, false, false, false, false
     local wellFedName = nil
 
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
@@ -90,7 +95,9 @@ local function scanPlayerAuras()
             if not ns.IsSecret(aura) then
                 local name = ns.SafeStr(aura.name, "")
                 local spellID = ns.SafeNum(aura.spellId, 0)
-                if spellID == 7353 or (name ~= "" and matchAny(name, CAMPFIRE_PATTERNS)) then
+                if name ~= "" and matchAny(name, SLEEPING_BAG_PATTERNS) then
+                    hasSleepingBag = true
+                elseif spellID == 7353 or (name ~= "" and matchAny(name, CAMPFIRE_PATTERNS)) then
                     hasCampfire = true
                 end
                 if spellID == 20577 or spellID == 20578 or (name ~= "" and name:lower():find("cannibalize", 1, true)) then
@@ -117,7 +124,11 @@ local function scanPlayerAuras()
             if not ns.IsSecret(name) then
                 local sName = ns.SafeStr(name, "")
                 local sID = ns.SafeNum(spellID, 0)
-                if sID == 7353 or matchAny(sName, CAMPFIRE_PATTERNS) then hasCampfire = true end
+                if matchAny(sName, SLEEPING_BAG_PATTERNS) then
+                    hasSleepingBag = true
+                elseif sID == 7353 or matchAny(sName, CAMPFIRE_PATTERNS) then
+                    hasCampfire = true
+                end
                 if sID == 20577 or sID == 20578 or sName:lower():find("cannibalize", 1, true) then hasCannibalize = true end
                 if isWellFedAura(sName) then
                     hasWellFed = true
@@ -129,7 +140,12 @@ local function scanPlayerAuras()
         end
     end
 
-    return hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName, hasCannibalize
+    return hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName, hasCannibalize, hasSleepingBag
+end
+
+function ns.IsInSleepingBag()
+    local _, _, _, _, _, _, hasBag = scanPlayerAuras()
+    return hasBag
 end
 
 local TRIGGER_LABELS = {
@@ -147,6 +163,7 @@ local TRIGGER_LABELS = {
     travel      = "On the Road",
     flight      = "In Flight",
     transport   = "Docks / Transport",
+    sleepingbag = "Sleeping Bag",
     cannibalize = "Cannibalize",
 }
 
@@ -155,6 +172,7 @@ local SELECTABLE_TYPES = {
     { key = "travel",      label = "On the Road" },
     { key = "flight",      label = "In Flight" },
     { key = "transport",   label = "Docks / Transport" },
+    { key = "sleepingbag", label = "Sleeping Bag" },
     { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
     { key = "data",        label = "Career Story" },
@@ -188,6 +206,8 @@ local function generateLineForMode(mode)
         return ns.GenerateFlightLine()
     elseif mode == "transport" then
         return ns.GenerateTransportLine()
+    elseif mode == "sleepingbag" then
+        return ns.GenerateSleepingBagLine()
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -1091,20 +1111,58 @@ ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     end
 end)
 
--- Aura watcher for Cozy Fire / Campfire / Well Fed / Eating / Drinking / Cannibalize
+-- Aura watcher for Cozy Fire / Campfire / Sleeping Bag (20s) / Well Fed / Eating / Drinking / Cannibalize
 local wasCannibalizing = false
+local wasInSleepingBag = false
+local sleepingBagTimer = nil
+local lastSleepingBagQuipAt = 0
+
+local function cancelSleepingBagTimer()
+    if sleepingBagTimer then
+        sleepingBagTimer:Cancel()
+        sleepingBagTimer = nil
+    end
+end
+
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", cancelSleepingBagTimer)
+
 ns.RegisterEvent("UNIT_AURA", function(_, unit)
     if ns.IsSecret(unit) or unit ~= "player" then return end
     if UnitAffectingCombat and UnitAffectingCombat("player") then return end
 
-    local hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName, hasCannibalize = scanPlayerAuras()
+    local hasCampfire, hasWellFed, hasEating, hasDrinking, wellFedName, hasCannibalize, hasSleepingBag = scanPlayerAuras()
+
+    -- Dedicated 20-second Sleeping Bag trigger (with sleep-partner detection!)
+    if hasSleepingBag and not wasInSleepingBag then
+        cancelSleepingBagTimer()
+        sleepingBagTimer = C_Timer.NewTimer(20, function()
+            sleepingBagTimer = nil
+            if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
+            if not (ns.IsInSleepingBag and ns.IsInSleepingBag()) then return end
+            if not isTriggerEnabled("sleepingbag") then return end
+            local now = time()
+            if (now - lastSleepingBagQuipAt) < 90 then return end
+            lastSleepingBagQuipAt = now
+            lastAutoQuipAt = now
+
+            local partner = ns.FindSleepPartnerName and ns.FindSleepPartnerName() or ""
+            local line = ns.GenerateSleepingBagLine(partner)
+            local reason = (partner ~= "")
+                and ("Sharing a Sleeping Bag with " .. partner .. " (20s)")
+                or "Resting in a Sleeping Bag (20s)"
+            ns.SpeakLine(line, false, "sleepingbag", reason)
+        end)
+    elseif not hasSleepingBag and wasInSleepingBag then
+        cancelSleepingBagTimer()
+    end
+    wasInSleepingBag = hasSleepingBag
 
     if hasCannibalize and not wasCannibalizing then
         onCannibalizeTriggered("Cannibalize aura detected")
     end
     wasCannibalizing = hasCannibalize
 
-    if hasCampfire and not wasAtCampfire then
+    if hasCampfire and not wasAtCampfire and not hasSleepingBag then
         onCampfireRestTriggered("Campfire aura detected (Cozy Fire / Campfire)")
     end
     wasAtCampfire = hasCampfire
@@ -1466,6 +1524,11 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", evaluateTransportZone)
 ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
     local resting = IsResting and (IsResting() and true or false) or false
     if resting and not wasResting then
+        -- Do not fire an immediate campfire quip if resting via Sleeping Bag (handled by 20s Sleeping Bag trigger!)
+        if wasInSleepingBag or (ns.IsInSleepingBag and ns.IsInSleepingBag()) then
+            wasResting = resting
+            return
+        end
         local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
         local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
         -- Trigger if resting outdoors / away from major city hubs (i.e. Forever campfire/tent!)
@@ -1643,6 +1706,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "flight",      label = "Flight Paths (Gryphon/Bat)", col = 1, row = 3 },
         { key = "cannibalize", label = "Cannibalize (Forsaken)",     col = 0, row = 4 },
         { key = "transport",   label = "Docks / Zeps / Tram",        col = 1, row = 4 },
+        { key = "sleepingbag", label = "Sleeping Bag (20s)",         col = 0, row = 5 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -1655,7 +1719,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 236, y - td.row * 24)
     end
-    y = y - 130
+    y = y - 154
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1742,7 +1806,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 600)
+    f:SetSize(500, 624)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -2101,7 +2165,7 @@ end
 
 -- Startup status
 ns.RegisterEvent("PLAYER_LOGIN", function()
-    wasAtCampfire, wasWellFed, wasEating, wasDrinking = scanPlayerAuras()
+    wasAtCampfire, wasWellFed, wasEating, wasDrinking, _, _, wasInSleepingBag = scanPlayerAuras()
     wasResting = IsResting and (IsResting() and true or false) or false
     pcall(registerBlizzardOptions)
     C_Timer.After(2.0, function()
