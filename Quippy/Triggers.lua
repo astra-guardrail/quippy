@@ -910,6 +910,129 @@ local function onCampfireRestTriggered(sourceReason)
     ns.SpeakLine(line, false, "campfire", sourceReason or "Campfire resting aura detected")
 end
 
+-- Campfire posture guard: wait until the player actually sits or lies down near a campfire
+-- (prevents drive-by triggers from 15+ yards away while walking or riding past!)
+local isPlayerSeated = false
+local campfireQuipFiredThisVisit = false
+local campfireSitTimer = nil
+
+local SIT_OR_LIE_EMOTES = {
+    SIT = true,
+    SLEEP = true,
+    LAY = true,
+    LAYDOWN = true,
+    KNEEL = true,
+}
+
+local function cancelCampfireSitTimer()
+    if campfireSitTimer then
+        campfireSitTimer:Cancel()
+        campfireSitTimer = nil
+    end
+end
+
+local function isPlayerStationaryUnmounted()
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return false end
+    if IsMounted and IsMounted() then return false end
+    if IsSwimming and IsSwimming() then return false end
+    if IsFlying and IsFlying() then return false end
+    if UnitOnTaxi and UnitOnTaxi("player") then return false end
+    if GetUnitSpeed then
+        local ok, spd = pcall(GetUnitSpeed, "player")
+        if ok and ns.SafeNum(spd, 0) > 0.1 then return false end
+    end
+    return true
+end
+
+local function isOutdoorNonCityResting()
+    local resting = IsResting and (IsResting() and true or false) or false
+    if not resting then return false end
+    local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+    local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+    local lowSub = subzone:lower()
+    if CAPITAL_CITIES[zone] or lowSub:find("inn", 1, true) or lowSub:find("tavern", 1, true) then
+        return false
+    end
+    return true
+end
+
+local function isAtCampfireRightNow()
+    local hasCampfire, _, _, _, _, _, hasSleepingBag = scanPlayerAuras()
+    if hasSleepingBag or wasInSleepingBag then return false, false end
+    if hasCampfire then return true, true end
+    if isOutdoorNonCityResting() then return true, false end
+    return false, false
+end
+
+local function scheduleCampfireQuipIfSeated(reason)
+    if campfireQuipFiredThisVisit then return end
+    if not isPlayerSeated then return end
+    if not isPlayerStationaryUnmounted() then return end
+    local atFire = isAtCampfireRightNow()
+    if not atFire then return end
+
+    cancelCampfireSitTimer()
+    campfireSitTimer = C_Timer.NewTimer(0.6, function()
+        campfireSitTimer = nil
+        if campfireQuipFiredThisVisit or not isPlayerSeated then return end
+        if not isPlayerStationaryUnmounted() then return end
+        local stillAtFire, viaAura = isAtCampfireRightNow()
+        if not stillAtFire then return end
+        campfireQuipFiredThisVisit = true
+        local r = reason or (viaAura and "Sat down beside a campfire (Cozy Fire)" or "Sat down at an outdoor camp")
+        onCampfireRestTriggered(r)
+    end)
+end
+
+local function resetCampfireVisitIfLeft()
+    local atFire = isAtCampfireRightNow()
+    if not atFire then
+        campfireQuipFiredThisVisit = false
+        cancelCampfireSitTimer()
+    end
+end
+
+-- Taint-free hooks for sitting/lying down (X keybind, /sit, /sleep, /lay, /lie, /kneel)
+if hooksecurefunc and type(SitStandOrDescendStart) == "function" then
+    hooksecurefunc("SitStandOrDescendStart", function()
+        if not isPlayerStationaryUnmounted() then return end
+        isPlayerSeated = not isPlayerSeated
+        if isPlayerSeated then
+            scheduleCampfireQuipIfSeated("Sat down beside a campfire")
+        else
+            cancelCampfireSitTimer()
+        end
+    end)
+end
+
+if hooksecurefunc and type(DoEmote) == "function" then
+    hooksecurefunc("DoEmote", function(emote)
+        if ns.IsSecret(emote) or type(emote) ~= "string" then return end
+        local up = emote:upper()
+        if SIT_OR_LIE_EMOTES[up] then
+            if not isPlayerStationaryUnmounted() then return end
+            isPlayerSeated = true
+            local label = (up == "SLEEP" or up == "LAY" or up == "LAYDOWN")
+                and "Lay down beside a campfire"
+                or "Sat down beside a campfire"
+            scheduleCampfireQuipIfSeated(label)
+        elseif up == "STAND" then
+            isPlayerSeated = false
+            cancelCampfireSitTimer()
+        end
+    end)
+end
+
+ns.RegisterEvent("PLAYER_STARTED_MOVING", function()
+    isPlayerSeated = false
+    cancelCampfireSitTimer()
+end)
+
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    isPlayerSeated = false
+    cancelCampfireSitTimer()
+end)
+
 local function onWellFedTriggered(auraName)
     if ns.RefreshBagConsumablesNow then ns.RefreshBagConsumablesNow() end
     local now = time()
@@ -1260,8 +1383,12 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
     end
     wasCannibalizing = hasCannibalize
 
-    if hasCampfire and not wasAtCampfire and not hasSleepingBag then
-        onCampfireRestTriggered("Campfire aura detected (Cozy Fire / Campfire)")
+    if hasCampfire and not hasSleepingBag then
+        if isPlayerSeated then
+            scheduleCampfireQuipIfSeated("Resting seated beside a campfire")
+        end
+    elseif not hasCampfire and wasAtCampfire then
+        resetCampfireVisitIfLeft()
     end
     wasAtCampfire = hasCampfire
 
@@ -1628,7 +1755,7 @@ ns.RegisterEvent("PLAYER_ENTERING_WORLD", evaluateTransportZone)
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", stopTransportTicker)
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", evaluateTransportZone)
 
--- Catch WoW Forever campfire/tent resting outside capital cities (even if buff name varies)
+-- Catch WoW Forever campfire/tent resting outside capital cities (only once seated/lying down!)
 ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
     local resting = IsResting and (IsResting() and true or false) or false
     if resting and not wasResting then
@@ -1637,14 +1764,14 @@ ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
             wasResting = resting
             return
         end
-        local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
-        local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
-        -- Trigger if resting outdoors / away from major city hubs (i.e. Forever campfire/tent!)
-        local inCity = CAPITAL_CITIES[zone] or subzone:lower():find("inn") or subzone:lower():find("tavern")
-        if not inCity then
+        if isOutdoorNonCityResting() and isPlayerSeated then
+            local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+            local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
             local loc = (subzone ~= "") and subzone or (zone ~= "" and zone or "outdoors")
-            onCampfireRestTriggered("Started resting outdoors at " .. loc)
+            scheduleCampfireQuipIfSeated("Sat down at an outdoor camp in " .. loc)
         end
+    elseif not resting and wasResting then
+        resetCampfireVisitIfLeft()
     end
     wasResting = resting
 end)
@@ -2413,7 +2540,7 @@ local function buildOptionsContents(parent, isStandalone)
     y = y - 20
 
     local trigDefs = {
-        { key = "campfire",    label = "Campfire Resting",           col = 0, row = 0 },
+        { key = "campfire",    label = "Campfire (Sit / Lie Down)",  col = 0, row = 0 },
         { key = "food",        label = "Well-Fed (+5% XP) Feast",    col = 1, row = 0 },
         { key = "eatdrink",    label = "Eat / Drink Anything",       col = 0, row = 1 },
         { key = "polymorph",   label = "Polymorph Casts",            col = 1, row = 1 },
