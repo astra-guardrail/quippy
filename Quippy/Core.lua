@@ -638,32 +638,32 @@ ns.SkillUnlocks = {
 
 ns.SkillUnlockQuips = {
     GATHER = {
-        "{skill} {skillRank}! Officially high enough to harvest {skillUnlock} now!",
-        "Just hit {skillRank} {skill}—look out {zone}, I can finally gather {skillUnlock}!",
-        "{skill} reached {skillRank}! {skillUnlock} is officially on the menu!",
-        "Ding {skillRank} {skill}—time to go hunt down some {skillUnlock}!",
-        "Finally hit {skillRank} in {skill}! No more walking sadly past {skillUnlock}!",
-        "{skill} {skillRank} unlocked! Every {skillUnlock} in Azeroth just got a whole lot more interesting.",
-        "Yes! {skill} {skillRank} means I can finally get {skillUnlock}!",
-        "Crossed {skillRank} {skill}—{skillUnlock}, here I come!",
-        "That's {skillRank} in {skill}! My bags are ready for {skillUnlock}!",
-        "Milestone! Hit {skillRank} {skill}, which means {skillUnlock} is mine for the taking!",
+        "My hands have grown steady enough at last to seek out {skillUnlock}. ({skill} {skillRank})",
+        "Look out, {zone}—my eye is finally sharp enough for {skillUnlock}. ({skill} {skillRank})",
+        "At long last I have the knack for {skillUnlock}; the wilds grow richer by the day. ({skill} {skillRank})",
+        "A finer touch and a keener gaze—now I can finally turn my attention to {skillUnlock}. ({skill} {skillRank})",
+        "No more walking past {skillUnlock} with empty hands; today I am ready. ({skill} {skillRank})",
+        "Every trace of {skillUnlock} across Azeroth just became far more inviting. ({skill} {skillRank})",
+        "Practice pays in patience—at last I am seasoned enough to claim {skillUnlock}. ({skill} {skillRank})",
+        "My tools are worn, my eye is true, and {skillUnlock} now lies within my reach. ({skill} {skillRank})",
+        "There is room in my pack and skill in my fingers—time to go after {skillUnlock}. ({skill} {skillRank})",
+        "I have earned the measure of the wilds; from this day on, {skillUnlock} is mine to gather. ({skill} {skillRank})",
     },
     CRAFT = {
-        "{skill} {skillRank}! Just unlocked {skillUnlock}!",
-        "Hit {skillRank} in {skill}—officially ready for {skillUnlock}!",
-        "Milestone: {skill} {skillRank}! Time to start making {skillUnlock}!",
-        "Ding {skillRank} {skill}—{skillUnlock} is officially within reach!",
-        "Just crossed {skillRank} {skill}! Bring on {skillUnlock}!",
-        "{skill} {skillRank} achieved—now I can finally tackle {skillUnlock}!",
-        "Yes! {skillRank} in {skill} unlocks {skillUnlock}!",
-        "Reached {skillRank} {skill}—time to head to the trainer and unlock {skillUnlock}!",
+        "At last my hands are steady enough to turn my craft toward {skillUnlock}. ({skill} {skillRank})",
+        "All those long hours of practice have paid off—I am ready to take on {skillUnlock}. ({skill} {skillRank})",
+        "Something clicked in my technique just now; {skillUnlock} is finally within my grasp. ({skill} {skillRank})",
+        "A quiet triumph of patience and craft—now I can try my hand at {skillUnlock}. ({skill} {skillRank})",
+        "My work grows surer with every piece; it is time to set my sights on {skillUnlock}. ({skill} {skillRank})",
+        "I have mastered the fundamentals well enough at last to tackle {skillUnlock}. ({skill} {skillRank})",
+        "The finer subtleties make sense to me now—{skillUnlock} awaits. ({skill} {skillRank})",
+        "My fingers know the rhythm now; time to seek out a master and take up {skillUnlock}. ({skill} {skillRank})",
     },
     LOCK = {
-        "{skill} {skillRank}! Officially skilled enough to crack {skillUnlock} now!",
-        "Hit {skillRank} {skill}—bring me your {skillUnlock}!",
-        "Ding {skillRank} {skill}! {skillUnlock} can't keep me out anymore!",
-        "Crossed {skillRank} in {skill}—{skillUnlock} just popped wide open for business!",
+        "A gentler wrist and a sharper ear—my picks are ready for {skillUnlock} now. ({skill} {skillRank})",
+        "Every tumbler tells its secret eventually; bring on {skillUnlock}. ({skill} {skillRank})",
+        "No rusted bolt or stubborn pin will hold me back—{skillUnlock} cannot keep me out any longer. ({skill} {skillRank})",
+        "My touch is light enough at last; {skillUnlock} will yield to my picks soon enough. ({skill} {skillRank})",
     },
 }
 
@@ -791,7 +791,7 @@ function ns.GenerateLevelUpLine(newLevel)
     ns.lastDingLevel = lvl
     -- Mages hitting level 6 unlock Comprehension in WoW Forever!
     if lvl == 6 and ctx.classFile == "MAGE" and math.random() < 0.70 then
-        return "DING 6! Comprehension unlocked—every mysterious scroll in Azeroth is now mine to decode!", "levelup"
+        return "The hidden ciphers of the arcane suddenly fall into place before my eyes—at last I can decipher the mysterious scrolls of Azeroth. (Level 6)", "levelup"
     end
     -- Always prioritize exact iconic milestones (10, 20, 30, 40, 50, 59, 60; 70% chance on 6)
     if ns.LevelUpMilestones and ns.LevelUpMilestones[lvl] then
@@ -811,7 +811,7 @@ function ns.GenerateLevelUpLine(newLevel)
         end
     end
     local line = ns.PickTemplatedLine(pool, ctx)
-    return line or string.format("DING %s! Another step up the ladder!", ctx.tokens.level), "levelup"
+    return line or string.format("A surge of quiet strength settles over me—the road ahead feels clearer. (Level %s)", ctx.tokens.level), "levelup"
 end
 
 -- Hearthstone / Astral Recall RP quip generator:
