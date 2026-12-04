@@ -18,7 +18,7 @@ A campfire, Well-Fed XP feast, snack/drink, Polymorph, skill-up, and level-up RP
 ## Installation
 
 ```powershell
-Copy-Item -Recurse -Force "C:\Users\kyle\.gemini\antigravity\scratch\quipper\Quippy" "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\"
+Copy-Item -Recurse -Force "C:\Users\kyle\.gemini\antigravity\scratch\quippy\Quippy" "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\"
 ```
 
 Restart WoW Forever and enable **Quippy** on the AddOns menu.
