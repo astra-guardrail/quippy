@@ -162,9 +162,32 @@ local function applySecureMacro(btn, line)
     end
 end
 
+local MENU_CHANNELS = {
+    { key = "SAY",     label = "Say (/s)",      slash = "/s "  },
+    { key = "PARTY",   label = "Party (/p)",    slash = "/p "  },
+    { key = "GUILD",   label = "Guild (/g)",    slash = "/g "  },
+    { key = "RAID",    label = "Raid (/ra)",    slash = "/ra " },
+    { key = "YELL",    label = "Yell (/y)",     slash = "/y "  },
+    { key = "EMOTE",   label = "Emote (/e)",    slash = "/e "  },
+    { key = "GENERAL", label = "General (/1)",  slash = "/1 "  },
+    { key = "SELF",    label = "Local Only",    slash = nil    },
+}
+
 local function updateToastButtons(f, line)
     if not f or InCombatLockdown() then return end
     applySecureMacro(f.sayBtn, line)
+    local clean = sanitizeChatLine(line)
+    if f.channelMenuBtns then
+        for _, entry in ipairs(f.channelMenuBtns) do
+            if entry.slash then
+                entry.btn:SetAttribute("type", "macro")
+                entry.btn:SetAttribute("macrotext", entry.slash .. clean)
+            else
+                entry.btn:SetAttribute("type", nil)
+                entry.btn:SetAttribute("macrotext", nil)
+            end
+        end
+    end
 end
 
 -- Cozy floating toast banner:
@@ -256,7 +279,7 @@ local function ensureToastFrame()
 
     -- 1. "Say" button (SecureActionButtonTemplate + useOnKeyDown=false + AnyDown/AnyUp)
     local sayBtn = CreateFrame("Button", "QuipperSayBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
-    styleBtn(sayBtn, "Say", 86)
+    styleBtn(sayBtn, "Say", 78)
     sayBtn:RegisterForClicks("AnyDown", "AnyUp")
     sayBtn:SetAttribute("useOnKeyDown", false)
     sayBtn:SetScript("PostClick", function(_, _, down)
@@ -269,14 +292,101 @@ local function ensureToastFrame()
         if InCombatLockdown() then
             f.hideAfterCombat = true
         else
+            if f.channelMenu then f.channelMenu:Hide() end
             f:Hide()
         end
     end)
     sayBtn:SetPoint("BOTTOMLEFT", 10, 8)
     f.sayBtn = sayBtn
 
+    -- 1b. Hamburger channel menu button (drawn with 3 crisp bars so it never renders missing glyphs)
+    local menuBtn = CreateFrame("Button", "QuipperChannelMenuBtn", f, "BackdropTemplate")
+    styleBtn(menuBtn, "", 26)
+    for idx = -1, 1 do
+        local bar = menuBtn:CreateTexture(nil, "OVERLAY")
+        bar:SetTexture("Interface\\Buttons\\WHITE8X8")
+        bar:SetSize(12, 2)
+        bar:SetVertexColor(1, 0.85, 0.55, 1)
+        bar:SetPoint("CENTER", menuBtn, "CENTER", 0, idx * 4)
+    end
+    menuBtn:SetPoint("LEFT", sayBtn, "RIGHT", 4, 0)
+
+    -- Popup channel menu frame
+    local menu = CreateFrame("Frame", "QuipperChannelMenu", f, "BackdropTemplate")
+    menu:SetSize(134, #MENU_CHANNELS * 22 + 10)
+    menu:SetPoint("TOPLEFT", menuBtn, "BOTTOMLEFT", 0, -4)
+    menu:SetFrameStrata("TOOLTIP")
+    if menu.SetBackdrop then
+        menu:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        menu:SetBackdropColor(0.07, 0.06, 0.05, 0.97)
+        menu:SetBackdropBorderColor(0.95, 0.58, 0.14, 0.95)
+    end
+    menu:Hide()
+    f.channelMenu = menu
+    f.channelMenuBtns = {}
+
+    for i, chDef in ipairs(MENU_CHANNELS) do
+        local cb = CreateFrame("Button", "QuipperChanBtn" .. i, menu, "SecureActionButtonTemplate,BackdropTemplate")
+        cb:SetSize(124, 20)
+        cb:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 22)
+        if cb.SetBackdrop then
+            cb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+            cb:SetBackdropColor(0.14, 0.10, 0.07, 0.85)
+        end
+        local fs = cb:CreateFontString(nil, "OVERLAY")
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+        fs:SetPoint("LEFT", 8, 0)
+        fs:SetTextColor(1, 0.90, 0.72, 1)
+        fs:SetText(chDef.label)
+        cb:SetScript("OnEnter", function(self) self:SetBackdropColor(0.32, 0.21, 0.10, 1) end)
+        cb:SetScript("OnLeave", function(self) self:SetBackdropColor(0.14, 0.10, 0.07, 0.85) end)
+        cb:RegisterForClicks("AnyDown", "AnyUp")
+        cb:SetAttribute("useOnKeyDown", false)
+        cb:SetScript("PostClick", function(_, _, down)
+            if down then return end
+            if chDef.key == "SELF" and pendingLine then
+                ns.Print('"' .. pendingLine .. '"')
+            end
+            pendingLine = nil
+            if InCombatLockdown() then
+                f.hideAfterCombat = true
+            else
+                menu:Hide()
+                f:Hide()
+            end
+        end)
+        f.channelMenuBtns[#f.channelMenuBtns + 1] = { btn = cb, slash = chDef.slash, key = chDef.key }
+    end
+
+    menuBtn:SetScript("OnClick", function()
+        if InCombatLockdown() then return end
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            menu:Show()
+            -- Extend toast timeout while choosing a channel
+            if toastHideTimer then toastHideTimer:Cancel() end
+            local db = ns.EnsureDB()
+            local hideSec = (db.settings and db.settings.toastDuration) or 25
+            toastHideTimer = C_Timer.NewTimer(hideSec, function()
+                if f:IsShown() then
+                    if InCombatLockdown() then
+                        f.hideAfterCombat = true
+                    else
+                        menu:Hide()
+                        f:Hide()
+                    end
+                end
+            end)
+        end
+    end)
+
     -- 2. "Reroll" button
-    local rerollBtn = mkBtn("Reroll", 86, function()
+    local rerollBtn = mkBtn("Reroll", 82, function()
         if InCombatLockdown() then return end
         local newLine
         if pendingMode == "food" then
@@ -297,13 +407,14 @@ local function ensureToastFrame()
         f.text:SetText('"' .. newLine .. '"')
         updateToastButtons(f, newLine)
     end)
-    rerollBtn:SetPoint("LEFT", sayBtn, "RIGHT", 8, 0)
+    rerollBtn:SetPoint("LEFT", menuBtn, "RIGHT", 8, 0)
 
     local dismissBtn = mkBtn("Dismiss", 76, function()
         pendingLine = nil
         if InCombatLockdown() then
             f.hideAfterCombat = true
         else
+            menu:Hide()
             f:Hide()
         end
     end)
@@ -324,6 +435,7 @@ local function showToast(line, mode)
     f.header:SetText("QUIPPER  //  " .. label .. " QUIP")
     f.text:SetText('"' .. line .. '"')
     f.hideAfterCombat = false
+    if f.channelMenu then f.channelMenu:Hide() end
     updateToastButtons(f, line)
     f:Show()
 
