@@ -1,0 +1,11 @@
+package-as: Quippy
+
+move-folders:
+  Quippy/Quippy: Quippy
+
+ignore:
+  - .git
+  - .github
+  - .gitignore
+  - README.md
+  - dist
