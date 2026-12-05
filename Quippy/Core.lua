@@ -75,13 +75,12 @@ function ns.GetCharKey()
     return realm .. ":" .. name
 end
 
-function ns.EnsureDB()
-    QuippyDB = QuippyDB or {}
-    QuippyDB.settings = QuippyDB.settings or {
+function ns.NewDefaultSettings()
+    return {
         enabled = true,
-        globalCooldown = 60,       -- global internal cooldown (seconds) across all automatic quips
-        toastDuration = 25,        -- seconds before toast auto-dismisses
-        channel = "SAY",           -- SAY, EMOTE, PARTY, SELF
+        globalCooldown = 60,        -- global internal cooldown (seconds) across all automatic quips
+        toastDuration = 25,         -- seconds before toast auto-dismisses
+        channel = "SAY",            -- SAY, EMOTE, PARTY, SELF
         showToast = true,
         autoSpeakInParty = true,    -- Default ON: in a 2-5 player party, auto-sends triggers straight to /party with no click (toggleable off)
         defaultQuipMode = "RANDOM", -- RANDOM or CUSTOM (plain /quip outside active triggers)
@@ -119,6 +118,11 @@ function ns.EnsureDB()
             crafting = 20,
         },
     }
+end
+
+function ns.EnsureDB()
+    QuippyDB = QuippyDB or {}
+    QuippyDB.settings = QuippyDB.settings or ns.NewDefaultSettings()
     local s = QuippyDB.settings
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
@@ -2771,6 +2775,42 @@ function ns.ConfirmResetCurrentCharStats()
     end
 end
 
+-- Restore all Quippy settings to recommended defaults (preserves career stats, Attitudes & Custom Quips!)
+function ns.ResetSettingsToDefaults()
+    local db = ns.EnsureDB()
+    db.settings = ns.NewDefaultSettings()
+    if ns.RefreshOptionsPanels then
+        ns.RefreshOptionsPanels()
+    end
+end
+
+-- Native WoW confirmation popup before applying default settings
+function ns.ConfirmResetSettingsToDefaults()
+    if StaticPopupDialogs and StaticPopup_Show then
+        if not StaticPopupDialogs["QUIPPY_CONFIRM_RESET_SETTINGS"] then
+            StaticPopupDialogs["QUIPPY_CONFIRM_RESET_SETTINGS"] = {
+                text = "Apply recommended default settings across all Quippy options (triggers, channel, auto-party, cooldowns, and skill frequencies)?\n\nYour career stats, Attitudes, and Custom Quips will NOT be touched.",
+                button1 = "Apply Defaults",
+                button2 = CANCEL or "Cancel",
+                OnAccept = function()
+                    if ns.ResetSettingsToDefaults then
+                        ns.ResetSettingsToDefaults()
+                    end
+                    ns.Print("All Quippy settings restored to recommended defaults (career stats, Attitudes & Custom Quips preserved).")
+                end,
+                timeout = 0,
+                whileDead = true,
+                hideOnEscape = true,
+                showAlert = true,
+                preferredIndex = 3,
+            }
+        end
+        StaticPopup_Show("QUIPPY_CONFIRM_RESET_SETTINGS")
+    else
+        ns.Print("Type |cffffffff/quip defaults confirm|r to restore recommended default settings.")
+    end
+end
+
 -- Slash command `/quippy`: opens the WoW-style Quippy Options panel
 SLASH_QUIPPY1 = "/quippy"
 SLASH_QUIPPY2 = "/quipper"
@@ -3077,6 +3117,13 @@ SlashCmdList["QUIP"] = function(msg)
             ns.Print("Career stats reset to 0 for this character (Attitude & Custom Quips preserved).")
         else
             ns.ConfirmResetCurrentCharStats()
+        end
+    elseif cmd == "defaults" or cmd == "resetsettings" then
+        if (arg or ""):lower() == "confirm" then
+            ns.ResetSettingsToDefaults()
+            ns.Print("All Quippy settings restored to recommended defaults (career stats, Attitudes & Custom Quips preserved).")
+        else
+            ns.ConfirmResetSettingsToDefaults()
         end
     elseif cmd == "count" then
         ns.Print("Total speech lines packed in addon: |cffffffff" .. ns.CountTotalLines() .. "|r")

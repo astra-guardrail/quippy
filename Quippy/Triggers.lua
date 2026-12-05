@@ -3570,9 +3570,9 @@ local function buildOptionsContents(parent, isStandalone)
     end
     y = y - 12
 
-    -- Action buttons row (4 neatly spaced buttons inside 500px panel)
+    -- Everyday action buttons row (neatly separated from destructive/reset actions below!)
     local testBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    testBtn:SetSize(108, 24)
+    testBtn:SetSize(140, 24)
     testBtn:SetPoint("TOPLEFT", leftX, y)
     testBtn:SetText("Test Quip")
     testBtn:SetScript("OnClick", function()
@@ -3581,26 +3581,38 @@ local function buildOptionsContents(parent, isStandalone)
     end)
 
     local statsBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    statsBtn:SetSize(84, 24)
-    statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 10, 0)
-    statsBtn:SetText("Stats")
+    statsBtn:SetSize(110, 24)
+    statsBtn:SetPoint("LEFT", testBtn, "RIGHT", 12, 0)
+    statsBtn:SetText("View Stats")
     statsBtn:SetScript("OnClick", function()
         ns.PrintCareerSummary()
     end)
 
     local fbBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    fbBtn:SetSize(128, 24)
-    fbBtn:SetPoint("LEFT", statsBtn, "RIGHT", 10, 0)
+    fbBtn:SetSize(140, 24)
+    fbBtn:SetPoint("LEFT", statsBtn, "RIGHT", 12, 0)
     fbBtn:SetText("Send Feedback")
     fbBtn:SetScript("OnClick", function()
         if ns.ToggleFeedbackPanel then
             ns.ToggleFeedbackPanel()
         end
     end)
+    y = y - 32
+
+    -- Separate bottom safety row (both buttons require native WoW confirmation popups!)
+    local defaultsBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    defaultsBtn:SetSize(164, 24)
+    defaultsBtn:SetPoint("TOPLEFT", leftX, y)
+    defaultsBtn:SetText("Apply Default Settings")
+    defaultsBtn:SetScript("OnClick", function()
+        if ns.ConfirmResetSettingsToDefaults then
+            ns.ConfirmResetSettingsToDefaults()
+        end
+    end)
 
     local resetBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    resetBtn:SetSize(108, 24)
-    resetBtn:SetPoint("LEFT", fbBtn, "RIGHT", 10, 0)
+    resetBtn:SetSize(124, 24)
+    resetBtn:SetPoint("LEFT", defaultsBtn, "RIGHT", 12, 0)
     resetBtn:SetText("Reset Stats")
     resetBtn:SetScript("OnClick", function()
         if ns.ConfirmResetCurrentCharStats then
@@ -3622,7 +3634,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 826)
+    f:SetSize(500, 858)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -3976,7 +3988,7 @@ local function registerBlizzardOptions()
     scroll:SetPoint("TOPLEFT", 4, -4)
     scroll:SetPoint("BOTTOMRIGHT", -26, 4)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(500, 816)
+    content:SetSize(500, 848)
     scroll:SetScrollChild(content)
     buildOptionsContents(content, false)
     panel.Refresh = function()
