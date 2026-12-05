@@ -109,6 +109,7 @@ function ns.EnsureDB()
             questready = true,
             autorun = true,
             follow = true,
+            honorkill = true,
         },
         skillSteps = {
             gathering = 1,
@@ -124,7 +125,7 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -143,6 +144,7 @@ function ns.EnsureDB()
         if s.triggers.questready == nil then s.triggers.questready = true end
         if s.triggers.autorun == nil then s.triggers.autorun = true end
         if s.triggers.follow == nil then s.triggers.follow = true end
+        if s.triggers.honorkill == nil then s.triggers.honorkill = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -2346,6 +2348,38 @@ function ns.GenerateFollowLine(targetOverride)
     return string.format("Lead the way, %s—I am right on your heels!", tgt), "follow"
 end
 
+-- Honorable Kill (/yell) RP quip generator (20 bespoke battle-yells per Attitude across all 10 voices!)
+function ns.GenerateHonorKillLine(victimOverride, rankOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    local victim = (victimOverride ~= nil) and tostring(victimOverride) or ((ns.lastHonorKillContext and ns.lastHonorKillContext.victim) or "")
+    victim = victim:gsub("%-.*$", "")
+    local rank = (rankOverride ~= nil) and tostring(rankOverride) or ((ns.lastHonorKillContext and ns.lastHonorKillContext.rank) or "")
+
+    ctx.raw.hkTarget = victim
+    ctx.tokens.hkTarget = victim
+    ctx.raw.hkRank = rank
+    ctx.tokens.hkRank = rank
+    ns.lastHonorKillContext = { victim = victim, rank = rank }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("honorkill", ctx)
+        if cLine then return cLine, "honorkill" end
+    end
+
+    local HK = ns.HonorKillQuips
+    local pool = HK and (HK[att] or HK.NEUTRAL) or nil
+    local line = pool and ns.PickTemplatedLine(pool, ctx) or nil
+    if line then
+        return line, "honorkill"
+    end
+    if victim ~= "" then
+        return string.format("Yield the field, %s—honor and steel decide this ground!", victim), "honorkill"
+    end
+    return "Honor and steel decide this field—who steps up next?!", "honorkill"
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -2452,6 +2486,7 @@ function ns.GenerateAttitudePreview()
             return ns.GenerateRandoBuffLine(sampleBuffs[math.random(1, #sampleBuffs)])
         end },
         { mode = "death",       fn = function() return ns.GenerateDeathLine("Defias Pillager", "combat") end },
+        { mode = "honorkill",   fn = function() return ns.GenerateHonorKillLine("Vanguard") end },
         { mode = "food",        fn = function() return ns.GenerateFoodLine() end },
         { mode = "eat",         fn = function() return ns.GenerateEatDrinkLine("eat") end },
         { mode = "drink",       fn = function() return ns.GenerateEatDrinkLine("drink") end },
@@ -2648,6 +2683,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.AtmosphereQuips)
     total = total + countTbl(ns.AutorunQuips)
     total = total + countTbl(ns.FollowQuips)
+    total = total + countTbl(ns.HonorKillQuips)
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
     end
@@ -2794,6 +2830,10 @@ SlashCmdList["QUIP"] = function(msg)
         local fArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
         local line = ns.GenerateFollowLine(fArg ~= "" and fArg or nil)
         ns.SpeakLine(line, true, "follow")
+    elseif cmd == "hk" or cmd == "honorkill" or cmd == "pvp" then
+        local hArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local line = ns.GenerateHonorKillLine(hArg ~= "" and hArg or nil)
+        ns.SpeakLine(line, true, "honorkill")
     elseif cmd == "run" or cmd == "running" or cmd == "walk" then
         local line = ns.GenerateTravelLine("running")
         ns.SpeakLine(line, true, "travel")

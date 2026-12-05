@@ -21,6 +21,8 @@ function ns.NewCareerRecord()
         crits = 0,
         duelsWon = 0,
         duelsLost = 0,
+        honorableKills = 0,
+        lastHKTarget = "",
 
         -- Race / Class Signature Acts
         cannibalizes = 0,
@@ -552,6 +554,8 @@ function ns.BuildSpeechContext()
         favZone = favZone,
         favZoneVisits = favZoneVisits,
         playedHours = hours,
+        hks = stats.honorableKills or 0,
+        hkTarget = (ns.lastHonorKillContext and ns.lastHonorKillContext.victim) or stats.lastHKTarget or "",
         level = level,
         guild = guild,
         zone = zone,
@@ -594,6 +598,8 @@ function ns.BuildSpeechContext()
         questTitle = (ns.lastQuestReadyContext and ns.lastQuestReadyContext.title) or "",
         questTurnIn = (ns.lastQuestReadyContext and ns.lastQuestReadyContext.dest) or "",
         followTarget = (ns.lastFollowContext and ns.lastFollowContext.target) or "",
+        hks = ns.FormatNumber(raw.hks),
+        hkTarget = raw.hkTarget,
         healsReceived = ns.FormatNumber(raw.healsReceived),
         randoBuffs = ns.FormatNumber(raw.randoBuffs),
         dungeon = dungeonName,
@@ -695,6 +701,9 @@ function ns.PrintCareerSummary()
         ctx.tokens.crafted, ctx.tokens.herbs, ctx.tokens.ores, ctx.tokens.skins, ctx.tokens.fish, ctx.tokens.jumps))
     if r.cannibalizes > 0 then
         ns.Print("  Humanoids Devoured (Cannibalize): " .. ctx.tokens.cannibalizes)
+    end
+    if (r.hks or 0) > 0 then
+        ns.Print("  Honorable Kills: " .. ctx.tokens.hks)
     end
     if r.healsReceived > 0 or r.randoBuffs > 0 then
         ns.Print(string.format("  Social: %s party heals received | %s stranger drive-by buffs",

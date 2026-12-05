@@ -36,6 +36,7 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "questready",  label = "Quest Turn-In" },
     { key = "autorun",     label = "Autorun (20s+)" },
     { key = "follow",      label = "Following (/follow)" },
+    { key = "honorkill",   label = "Honor Kills (/yell)" },
 }
 
 local VALID_TRIGGER_KEYS = {}
@@ -77,6 +78,9 @@ local TRIGGER_ALIASES = {
     ["poly"] = "polymorph",
     ["sheep"] = "polymorph",
     ["cann"] = "cannibalize",
+    ["hk"] = "honorkill",
+    ["pvp"] = "honorkill",
+    ["honorkills"] = "honorkill",
     ["ah"] = "auction",
     ["sell"] = "auction",
     ["inn"] = "innbind",

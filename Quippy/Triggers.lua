@@ -201,12 +201,14 @@ local TRIGGER_LABELS = {
     questready  = "Quest Turn-In",
     autorun     = "Long Trek",
     follow      = "Following",
+    honorkill   = "Honorable Kill",
     cannibalize = "Cannibalize",
 }
 
 local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
     { key = "custom",      label = "Custom Quips" },
+    { key = "honorkill",   label = "Honor Kill (/yell)" },
     { key = "travel",      label = "On the Road" },
     { key = "autorun",     label = "Autorun (20s+)" },
     { key = "follow",      label = "Following (/follow)" },
@@ -306,6 +308,9 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "follow" then
         local fc = isReroll and ns.lastFollowContext or nil
         return ns.GenerateFollowLine(fc and fc.target or nil)
+    elseif mode == "honorkill" then
+        local hc = isReroll and ns.lastHonorKillContext or nil
+        return ns.GenerateHonorKillLine(hc and hc.victim or nil, hc and hc.rank or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -359,8 +364,8 @@ local function applySecureMacro(btn, line)
     local clean = sanitizeChatLine(line)
     local isDead = UnitIsDeadOrGhost and (UnitIsDeadOrGhost("player") and true or false) or false
 
-    -- WoW blocks /s and /e while dead: use /ra or /p in a group, or local echo when solo
-    if isDead and (ch == "SAY" or ch == "EMOTE") then
+    -- WoW blocks /s, /y, and /e while dead: use /ra or /p in a group, or local echo when solo
+    if isDead and (ch == "SAY" or ch == "EMOTE" or pendingMode == "honorkill") then
         if IsInRaid and IsInRaid() then
             btn:SetAttribute("type", "macro")
             btn:SetAttribute("macrotext", "/ra " .. clean)
@@ -383,6 +388,13 @@ local function applySecureMacro(btn, line)
     end
 
     btn.deadEchoMode = false
+    -- Honorable kills ALWAYS roar in /yell (unless user explicitly set Local Only)
+    if pendingMode == "honorkill" and ch ~= "SELF" then
+        btn:SetAttribute("type", "macro")
+        btn:SetAttribute("macrotext", "/y " .. clean)
+        if btn.label then btn.label:SetText("Yell") end
+        return
+    end
     if ch == "SAY" then
         btn:SetAttribute("type", "macro")
         btn:SetAttribute("macrotext", "/s " .. clean)
@@ -963,6 +975,11 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
             ns.Print('"' .. line .. '"')
             return
         end
+        -- Honorable Kills always use the 1-click /yell toast so Blizzard's native /y macro fires cleanly
+        if mode == "honorkill" then
+            showToast(line, "honorkill", nil)
+            return
+        end
         if ch == "PARTY" and (not IsInGroup or not IsInGroup()) then
             ns.Print('"' .. line .. '"')
             return
@@ -979,8 +996,8 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
     end
 
     -- Optional Questie-style Auto-Speak in Party (no click needed — Blizzard permits SendChatMessage to PARTY!)
-    -- Keeps passing-stranger buffs on /say toast so the stranger outside your party actually sees your thanks.
-    if not fromHardwareEvent and db.settings and db.settings.autoSpeakInParty and ch ~= "SELF" and mode ~= "randobuff" and SendChat then
+    -- Keeps passing-stranger buffs on /say toast and honorable kills on /yell toast so the world hears them!
+    if not fromHardwareEvent and db.settings and db.settings.autoSpeakInParty and ch ~= "SELF" and mode ~= "randobuff" and mode ~= "honorkill" and SendChat then
         local inParty = (IsInGroup and IsInGroup()) and not (IsInRaid and IsInRaid())
         if inParty then
             local ok = pcall(SendChat, sanitizeChatLine(line), "PARTY")
@@ -1012,8 +1029,57 @@ end
 
 local pendingAfterCombatSkill = nil
 local pendingAfterCombatLevel = nil
+local pendingAfterCombatHK = nil
+local lastHKQuipAt = 0
 
--- Cleanly hide any expired toast once combat ends, and fire any queued combat level-up or skill-up milestone
+local function fireHonorKillYell(victim, rank, wasQueued)
+    if not isTriggerEnabled("honorkill") then return end
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
+    if InCombatLockdown() then
+        pendingAfterCombatHK = { victim = victim or "", rank = rank or "" }
+        return
+    end
+    local now = time()
+    if (now - lastHKQuipAt) < 30 then return end
+    lastHKQuipAt = now
+    lastAutoQuipAt = now
+    local line = ns.GenerateHonorKillLine(victim or "", rank or "")
+    local reason
+    if victim and victim ~= "" then
+        reason = string.format("Honorable Kill: %s%s (/yell)", victim, wasQueued and " — queued during combat" or "")
+    else
+        reason = "Honorable Kill! (/yell)"
+    end
+    ns.SpeakLine(line, false, "honorkill", reason)
+end
+
+-- Honorable Kill trigger (100% taint-free via CHAT_MSG_COMBAT_HONOR_GAIN — roars via /yell!)
+ns.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
+    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+    local low = msg:lower()
+    -- Skip generic BG bonus honor lines ("You have been awarded X honor points") — only fire on real HKs!
+    if not low:find("honorable kill", 1, true) then return end
+
+    local victim = msg:match("^([^,%s]+)%s+dies") or ""
+    victim = victim:gsub("%-.*$", "")
+    local rank = msg:match("Rank:%s*([^%(]+)") or ""
+    rank = rank:gsub("^%s*(.-)%s*$", "%1")
+
+    local _, stats = ns.EnsureDB()
+    stats.honorableKills = (stats.honorableKills or 0) + 1
+    if victim ~= "" then stats.lastHKTarget = victim end
+
+    if not isTriggerEnabled("honorkill") then return end
+    if InCombatLockdown() then
+        pendingAfterCombatHK = { victim = victim, rank = rank }
+        return
+    end
+    C_Timer.After(0.35, function()
+        fireHonorKillYell(victim, rank, false)
+    end)
+end)
+
+-- Cleanly hide any expired toast once combat ends, and fire any queued combat level-up, HK yell, or skill-up milestone
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
     if toastFrame and toastFrame.hideAfterCombat and not InCombatLockdown() then
         toastFrame.hideAfterCombat = false
@@ -1027,6 +1093,10 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
         lastAutoQuipAt = time()
         local line = ns.GenerateLevelUpLine(lvl)
         ns.SpeakLine(line, false, "levelup", string.format("Reached Level %d (queued during combat)", lvl))
+    elseif pendingAfterCombatHK and not InCombatLockdown() then
+        local hk = pendingAfterCombatHK
+        pendingAfterCombatHK = nil
+        fireHonorKillYell(hk.victim, hk.rank, true)
     elseif pendingAfterCombatSkill and not InCombatLockdown() then
         local sk = pendingAfterCombatSkill
         pendingAfterCombatSkill = nil
@@ -3420,6 +3490,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "questready",  label = "Quest Ready to Turn In",     col = 1, row = 9 },
         { key = "autorun",     label = "Autorun / Long Trek (20s)",  col = 0, row = 10 },
         { key = "follow",      label = "Following (/follow)",        col = 1, row = 10 },
+        { key = "honorkill",   label = "Honor Kills (/yell)",        col = 0, row = 11 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -3432,7 +3503,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 236, y - td.row * 24)
     end
-    y = y - 274
+    y = y - 298
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
