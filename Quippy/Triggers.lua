@@ -1323,10 +1323,19 @@ local function onEatDrinkTriggered(kind)
     fireEatDrinkQuip(kind, "start", reason)
 end
 
+local POLY_SPELL_IDS = {
+    [118] = true, [12824] = true, [12825] = true, [12826] = true,
+    [28271] = true, [28272] = true,
+}
+local lastPolymorphQuipAt = 0
+
 local function onPolymorphTriggered(spellName)
     if not isTriggerEnabled("polymorph") then return end
     if InCombatLockdown() then return end
-    if not tryConsumeGlobalCooldown() then return end
+    local now = time()
+    if (now - lastPolymorphQuipAt) < 20 then return end
+    lastPolymorphQuipAt = now
+    lastAutoQuipAt = now
 
     local line = ns.GeneratePolymorphLine()
     ns.SpeakLine(line, false, "polymorph", "Cast " .. (spellName and spellName ~= "" and spellName or "Polymorph"))
@@ -1404,12 +1413,11 @@ ns.RegisterEvent("PLAYER_LEVEL_UP", function(_, newLevel)
     ns.SpeakLine(line, false, "levelup", string.format("Reached Level %d", lvl))
 end)
 
--- Hearthstone / Astral Recall cast-start trigger: pops immediately as the 10s cast begins
--- so you can click [Say] before teleporting away! Bypasses the 60s global cooldown.
+-- Hearthstone / Astral Recall & Polymorph cast-start trigger:
+-- Pops while still out of combat (before Hearthstone teleports or Polymorph pulls combat lockdown!)
 local lastHearthQuipAt = 0
 ns.RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
     if ns.IsSecret(unit) or unit ~= "player" then return end
-    if not isTriggerEnabled("hearthstone") then return end
     if InCombatLockdown() then return end
 
     local id = ns.SafeNum(spellID, 0)
@@ -1422,6 +1430,14 @@ ns.RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
         end
     end
     local low = sName:lower()
+
+    -- Polymorph cast start (fires while OOC before landing Polymorph triggers combat lockdown!)
+    if POLY_SPELL_IDS[id] or (low ~= "" and low:find("polymorph", 1, true)) then
+        onPolymorphTriggered(sName ~= "" and sName or "Polymorph")
+        return
+    end
+
+    if not isTriggerEnabled("hearthstone") then return end
     local isHearth = (id == 8690) or (id == 556)
         or (low:find("hearthstone", 1, true) ~= nil)
         or (low == "astral recall")
@@ -1496,8 +1512,8 @@ ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     local low = sName:lower()
     if id == 20577 or (low ~= "" and low:find("cannibalize", 1, true)) then
         onCannibalizeTriggered("Cast started")
-    elseif low ~= "" and low:find("polymorph", 1, true) then
-        onPolymorphTriggered(sName)
+    elseif POLY_SPELL_IDS[id] or (low ~= "" and low:find("polymorph", 1, true)) then
+        onPolymorphTriggered(sName ~= "" and sName or "Polymorph")
     end
 end)
 
@@ -3645,13 +3661,139 @@ local function registerBlizzardOptions()
     blizzOptionsPanel = panel
 end
 
--- Startup status
+-- =========================================================================
+-- PEER-TO-PEER VERSION CHECKER (Questie-style hidden addon comm: QUIPPY_VER)
+-- Silently compares versions with guildmates & group members and reminds
+-- players to grab the newest version from CurseForge when a newer release exists!
+-- =========================================================================
+
+local VER_PREFIX = "QUIPPY_VER"
+local notifiedOutdatedThisSession = false
+local lastVerBroadcastAt = {}
+local lastVerWhisperReplyAt = {}
+
+local function getInstalledVersion()
+    local v
+    if C_AddOns and C_AddOns.GetAddOnMetadata then
+        local ok, res = pcall(C_AddOns.GetAddOnMetadata, "Quippy", "Version")
+        if ok and not ns.IsSecret(res) and type(res) == "string" and res ~= "" then v = res end
+    elseif GetAddOnMetadata then
+        local ok, res = pcall(GetAddOnMetadata, "Quippy", "Version")
+        if ok and not ns.IsSecret(res) and type(res) == "string" and res ~= "" then v = res end
+    end
+    return v or "1.5.0"
+end
+
+local function parseSemVer(str)
+    if type(str) ~= "string" then return 0, 0, 0 end
+    local maj, min, pat = str:match("(%d+)%.(%d+)%.(%d+)")
+    if not maj then
+        maj, min = str:match("(%d+)%.(%d+)")
+        pat = 0
+    end
+    return tonumber(maj) or 0, tonumber(min) or 0, tonumber(pat) or 0
+end
+
+local function isVersionNewer(candidate, current)
+    local c1, c2, c3 = parseSemVer(candidate)
+    local u1, u2, u3 = parseSemVer(current)
+    if c1 ~= u1 then return c1 > u1 end
+    if c2 ~= u2 then return c2 > u2 end
+    return c3 > u3
+end
+
+local function notifyNewerVersionAvailable(newVer)
+    if notifiedOutdatedThisSession then return end
+    notifiedOutdatedThisSession = true
+    ns.Print(string.format(
+        "|cff38bdf8A newer version of Quippy (|cffffffffv%s|cff38bdf8) is available!|r Grab the latest version from |cffffffffCurseForge|r when you get a chance.",
+        tostring(newVer)
+    ))
+end
+
+local function sendVersionPing(channel, target)
+    if InCombatLockdown() then return end
+    local sendFn = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
+    if type(sendFn) ~= "function" then return end
+    local now = time()
+    local throttleKey = target and ("W:" .. target) or channel
+    local minGap = target and 300 or 180
+    if lastVerBroadcastAt[throttleKey] and (now - lastVerBroadcastAt[throttleKey]) < minGap then
+        return
+    end
+    lastVerBroadcastAt[throttleKey] = now
+    local payload = "V:" .. getInstalledVersion()
+    pcall(sendFn, VER_PREFIX, payload, channel, target)
+end
+
+local function broadcastVersionToPeers()
+    if IsInGuild and IsInGuild() then
+        sendVersionPing("GUILD")
+    end
+    if IsInGroup and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        sendVersionPing("INSTANCE_CHAT")
+    elseif IsInRaid and IsInRaid() then
+        sendVersionPing("RAID")
+    elseif IsInGroup and IsInGroup() then
+        sendVersionPing("PARTY")
+    end
+end
+
+ns.RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, _, sender)
+    if ns.IsSecret(prefix) or prefix ~= VER_PREFIX then return end
+    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+    local peerVer = msg:match("^V:(%d+%.%d+%.?%d*)$")
+    if not peerVer then return end
+
+    local myName = ns.SafeStr(UnitName and UnitName("player"), ""):gsub("%-.*$", "")
+    local senderClean = (not ns.IsSecret(sender) and type(sender) == "string") and sender:gsub("%-.*$", "") or ""
+    if myName ~= "" and senderClean == myName then return end
+
+    local myVer = getInstalledVersion()
+    if isVersionNewer(peerVer, myVer) then
+        local db = ns.EnsureDB()
+        if not db.latestKnownVersion or isVersionNewer(peerVer, db.latestKnownVersion) then
+            db.latestKnownVersion = peerVer
+        end
+        notifyNewerVersionAvailable(db.latestKnownVersion)
+    elseif isVersionNewer(myVer, peerVer) and sender and not ns.IsSecret(sender) and type(sender) == "string" and sender ~= "" then
+        local now = time()
+        if not lastVerWhisperReplyAt[sender] or (now - lastVerWhisperReplyAt[sender]) >= 300 then
+            lastVerWhisperReplyAt[sender] = now
+            sendVersionPing("WHISPER", sender)
+        end
+    end
+end)
+
+ns.RegisterEvent("GROUP_ROSTER_UPDATE", function()
+    if not (IsInGroup and IsInGroup()) then return end
+    C_Timer.After(3.0, broadcastVersionToPeers)
+end)
+
+-- Startup status + peer version check registration
 ns.RegisterEvent("PLAYER_LOGIN", function()
+    local regFn = (C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) or RegisterAddonMessagePrefix
+    if type(regFn) == "function" then
+        pcall(regFn, VER_PREFIX)
+    end
+
     wasAtCampfire, wasWellFed, wasEating, wasDrinking, _, _, wasInSleepingBag = scanPlayerAuras()
     wasResting = IsResting and (IsResting() and true or false) or false
     snapshotPrevHome()
     pcall(registerBlizzardOptions)
+
+    local myVer = getInstalledVersion()
+    local db = ns.EnsureDB()
+    if db.latestKnownVersion and not isVersionNewer(db.latestKnownVersion, myVer) then
+        db.latestKnownVersion = nil
+    end
+
     C_Timer.After(2.0, function()
-        ns.Print(string.format("Loaded with |cffffffff%d|r quips! Type |cffffffff/quip|r for a random quip or |cffffffff/quippy|r for options.", ns.CountTotalLines()))
+        ns.Print(string.format("Loaded |cffffffffv%s|r with |cffffffff%d|r quips! Type |cffffffff/quip|r for a context-aware quip or |cffffffff/quippy|r for options.", myVer, ns.CountTotalLines()))
+        if db.latestKnownVersion and isVersionNewer(db.latestKnownVersion, myVer) then
+            notifyNewerVersionAvailable(db.latestKnownVersion)
+        end
     end)
+
+    C_Timer.After(5.0, broadcastVersionToPeers)
 end)
