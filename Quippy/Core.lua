@@ -2743,6 +2743,34 @@ function ns.ResetCurrentCharStats()
     db.chars[key] = fresh
 end
 
+-- Native WoW confirmation popup so nobody ever wipes career stats with an accidental click!
+function ns.ConfirmResetCurrentCharStats()
+    if StaticPopupDialogs and StaticPopup_Show then
+        if not StaticPopupDialogs["QUIPPY_CONFIRM_RESET_STATS"] then
+            StaticPopupDialogs["QUIPPY_CONFIRM_RESET_STATS"] = {
+                text = "Reset all Quippy career stats (kills, deaths, quests, herbs, etc.) to 0 for %s?\n\nYour Attitude and Custom Quips will be preserved.",
+                button1 = "Reset Stats",
+                button2 = CANCEL or "Cancel",
+                OnAccept = function()
+                    if ns.ResetCurrentCharStats then
+                        ns.ResetCurrentCharStats()
+                    end
+                    ns.Print("Career stats reset to 0 for this character (Attitude & Custom Quips preserved).")
+                end,
+                timeout = 0,
+                whileDead = true,
+                hideOnEscape = true,
+                showAlert = true,
+                preferredIndex = 3,
+            }
+        end
+        local charName = ns.SafeStr(UnitName and UnitName("player"), "this character")
+        StaticPopup_Show("QUIPPY_CONFIRM_RESET_STATS", charName)
+    else
+        ns.Print("Type |cffffffff/quip resetstats confirm|r to reset career stats for this character.")
+    end
+end
+
 -- Slash command `/quippy`: opens the WoW-style Quippy Options panel
 SLASH_QUIPPY1 = "/quippy"
 SLASH_QUIPPY2 = "/quipper"
@@ -3044,8 +3072,12 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "stats" or cmd == "career" then
         ns.PrintCareerSummary()
     elseif cmd == "resetstats" then
-        ns.ResetCurrentCharStats()
-        ns.Print("Career stats reset to 0 for this character (Attitude & Custom Quips preserved).")
+        if (arg or ""):lower() == "confirm" then
+            ns.ResetCurrentCharStats()
+            ns.Print("Career stats reset to 0 for this character (Attitude & Custom Quips preserved).")
+        else
+            ns.ConfirmResetCurrentCharStats()
+        end
     elseif cmd == "count" then
         ns.Print("Total speech lines packed in addon: |cffffffff" .. ns.CountTotalLines() .. "|r")
     elseif cmd == "toggle" then

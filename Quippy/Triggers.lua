@@ -3603,10 +3603,9 @@ local function buildOptionsContents(parent, isStandalone)
     resetBtn:SetPoint("LEFT", fbBtn, "RIGHT", 10, 0)
     resetBtn:SetText("Reset Stats")
     resetBtn:SetScript("OnClick", function()
-        if ns.ResetCurrentCharStats then
-            ns.ResetCurrentCharStats()
+        if ns.ConfirmResetCurrentCharStats then
+            ns.ConfirmResetCurrentCharStats()
         end
-        ns.Print("Career stats reset to 0 for this character (Attitude & Custom Quips preserved).")
     end)
 
     parent.Refresh = function()
