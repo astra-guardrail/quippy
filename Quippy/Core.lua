@@ -1197,11 +1197,11 @@ ns.SkillUnlocks = {
         [300] = "every ore vein in Azeroth",
     },
     SKINNING = {
-        [50]  = "level 15 beasts & Journeyman Skinning",
+        [50]  = "Journeyman Skinning training",
         [100] = "level 20 beasts & Medium Hides",
-        [125] = "Expert Skinning & level 25 beasts",
+        [125] = "Expert Skinning training",
         [150] = "level 30 beasts & Heavy Leather",
-        [200] = "Artisan Skinning & level 40 beasts",
+        [200] = "Artisan Skinning training",
         [225] = "level 45 beasts & Rugged Leather",
         [250] = "level 50 beasts in Felwood and Un'Goro",
         [275] = "level 55 elites and Devilsaurs",
@@ -1356,13 +1356,13 @@ ns.SkillUnlockQuips = {
         "I have earned the measure of the wilds; from this day on, {skillUnlock} is mine to gather. ({skill} {skillRank})",
     },
     CRAFT = {
-        "At last my hands are steady enough to turn my craft toward {skillUnlock}. ({skill} {skillRank})",
-        "All those long hours of practice have paid off—I am ready to take on {skillUnlock}. ({skill} {skillRank})",
-        "Something clicked in my technique just now; {skillUnlock} is finally within my grasp. ({skill} {skillRank})",
-        "A quiet triumph of patience and craft—now I can try my hand at {skillUnlock}. ({skill} {skillRank})",
-        "My work grows surer with every piece; it is time to set my sights on {skillUnlock}. ({skill} {skillRank})",
-        "I have mastered the fundamentals well enough at last to tackle {skillUnlock}. ({skill} {skillRank})",
-        "The finer subtleties make sense to me now—{skillUnlock} awaits. ({skill} {skillRank})",
+        "At last my hands are steady enough to visit a trainer and learn {skillUnlock}. ({skill} {skillRank})",
+        "All those long hours of practice have paid off—I am qualified to study {skillUnlock}. ({skill} {skillRank})",
+        "Something clicked in my technique just now; next time I pass a trainer, I can pick up {skillUnlock}. ({skill} {skillRank})",
+        "A quiet triumph of patience and craft—I have reached the rank to learn {skillUnlock}. ({skill} {skillRank})",
+        "My work grows surer with every piece; time to seek out a master for {skillUnlock}. ({skill} {skillRank})",
+        "I have mastered the fundamentals well enough at last to train {skillUnlock}. ({skill} {skillRank})",
+        "The next tier of the craft opens before me—{skillUnlock} awaits at the trainer. ({skill} {skillRank})",
         "My fingers know the rhythm now; time to seek out a master and take up {skillUnlock}. ({skill} {skillRank})",
     },
     LOCK = {
@@ -2831,6 +2831,9 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
         local uKind
         if cat == "LOCKPICKING" then
             uKind = "LOCK"
+        elseif unlock:find("training") or unlock:find("book") or unlock:find("challenge") or unlock:find("Journeyman") or unlock:find("Expert") or unlock:find("Artisan") then
+            -- Trainer/book/quest tier unlocks (even for Skinning/Fishing) use trainer-ready phrasing!
+            uKind = "CRAFT"
         elseif cat == "HERBALISM" or cat == "MINING" or cat == "SKINNING" or cat == "FISHING" then
             uKind = "GATHER"
         else
