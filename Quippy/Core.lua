@@ -580,7 +580,7 @@ function ns.GenerateCampfireLine(forceCategory)
         local atmLine = tryPickAtmosphereChillLine(ctx, att, 0.14)
         if atmLine then return atmLine, "campfire" end
     end
-    if att ~= "NEUTRAL" then
+    if att ~= "NEUTRAL" and forceCategory ~= "data" then
         if forceCategory == "starter" then
             local qLine = pickAttitudePool(att, "CONVERSATION_STARTER", ctx)
             if qLine then return qLine, "starter" end
@@ -1746,6 +1746,14 @@ function ns.GenerateAuctionLine(itemOverride, priceOverride)
                 local aLine = ns.PickTemplatedLine(A.Attitude[att], ctx)
                 if aLine then return aLine, "auction" end
             end
+        elseif A.AttitudeGeneral and A.AttitudeGeneral[att] then
+            local agLine = ns.PickTemplatedLine(A.AttitudeGeneral[att], ctx)
+            if agLine then return agLine, "auction" end
+        elseif A.Attitude and A.Attitude[att] then
+            ctx.raw.auctionItem = "fresh wares"
+            ctx.tokens.auctionItem = "fresh wares"
+            local aLine = ns.PickTemplatedLine(A.Attitude[att], ctx)
+            if aLine then return aLine, "auction" end
         end
     end
 
@@ -1808,6 +1816,7 @@ function ns.GenerateInnBindLine(homeOverride, prevOverride)
     local home = (homeOverride and homeOverride ~= "") and homeOverride or ctx.raw.hearthDest
     if home and home ~= "" then
         ctx.raw.hearthDest = home
+        ctx.raw.hearth = home
         ctx.tokens.hearth = home
         ctx.tokens.hearthDest = home
     end
@@ -2146,7 +2155,7 @@ function ns.GenerateGatherFailLine(skillOverride, rankOverride, targetOverride)
     ctx.raw.reqSkill = reqSkill
     ctx.tokens.reqSkill = reqSkill
     ctx.raw.reqRank = reqRank
-    ctx.tokens.reqRank = tostring(reqRank > 0 and reqRank or 100)
+    ctx.tokens.reqRank = (reqRank > 0) and tostring(reqRank) or "a higher rank"
     ctx.raw.gatherTarget = gatherTarget
     ctx.tokens.gatherTarget = gatherTarget
     ns.lastGatherFailContext = { skill = reqSkill, rank = reqRank, target = gatherTarget }
@@ -2502,7 +2511,7 @@ function ns.GenerateAttitudePreview()
         { mode = "travel",      fn = function() return ns.GenerateTravelLine() end },
         { mode = "transport",   fn = function() return ns.GenerateTransportLine() end },
         { mode = "sleepingbag", fn = function() return ns.GenerateSleepingBagLine() end },
-        { mode = "auction",     fn = function() return ns.GenerateAuctionLine() end },
+        { mode = "auction",     fn = function() return ns.GenerateAuctionLine("Linen Cloth", "15s") end },
         { mode = "innbind",     fn = function() return ns.GenerateInnBindLine() end },
         { mode = "partyheal",   fn = function() return ns.GeneratePartyHealLine("Aldric", "Flash Heal", "direct") end },
         { mode = "randobuff",   fn = function()
@@ -2536,14 +2545,20 @@ function ns.GenerateAttitudePreview()
     return line, pick.mode
 end
 
--- Arbitrary quip generator for plain `/quip` when idle (excludes active chewing/drinking lines so idle quips always feel congruous!)
+-- Arbitrary quip generator for plain `/quip` when idle (avoids active eating/drinking & city-campfire incongruity!)
 function ns.GenerateArbitraryLine()
     local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
     local choices = {
-        function() return ns.GenerateCampfireLine("data") end,
         function() return ns.GenerateCampfireLine("starter") end,
-        function() return ns.GenerateCampfireLine("fireside") end,
     }
+    if att == "NEUTRAL" then
+        choices[#choices + 1] = function() return ns.GenerateCampfireLine("data") end
+        choices[#choices + 1] = function() return ns.GenerateCampfireLine("fireside") end
+    else
+        choices[#choices + 1] = function() return ns.GenerateTravelLine("running") end
+        choices[#choices + 1] = function() return ns.GenerateCampfireLine("starter") end
+    end
     local sName, sRank = ns.PickAssortedSkill(true)
     if sName and sName ~= "" and (sRank or 0) > 0 then
         choices[#choices + 1] = function() return ns.GenerateSkillUpLine(sName, sRank) end

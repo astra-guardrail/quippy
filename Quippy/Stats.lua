@@ -520,6 +520,7 @@ function ns.BuildSpeechContext()
         money = money,
         hearthstones = stats.hearthstones or 0,
         hearthDest = hearthRaw,
+        hearth = hearthRaw,
         flightFrom = fFrom,
         flightTo = fTo,
         flightMount = fMount,
@@ -1156,6 +1157,7 @@ function ns.RefreshBagConsumablesNow()
         or (MailFrame and MailFrame:IsShown())
         or (BankFrame and BankFrame:IsShown())
         or (TradeFrame and TradeFrame:IsShown())
+        or (AuctionFrame and AuctionFrame:IsShown())
         or (AuctionHouseFrame and AuctionHouseFrame:IsShown())
     refreshBagConsumables(not busy)
 end

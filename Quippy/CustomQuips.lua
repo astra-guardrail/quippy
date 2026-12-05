@@ -653,8 +653,8 @@ local function ensureJSONFrame()
     guide:SetText(
         "How to Import JSON:\n" ..
         "1. Paste JSON below as: (A) Scoped {\"global\":{...}, \"character\":{...}}, (B) Trigger map {\"campfire\":[\"...\"]} (uses current tab), or (C) Plain list [\"line 1\", \"line 2\"] (uses current tab & trigger).\n" ..
-        "2. Valid triggers: general, campfire, food, eat, drink, sleepingbag, hearthstone, flight, transport, travel, skillup, levelup, polymorph, cannibalize, auction, innbind, partyheal, randobuff, death, emotes, gatherfail, questprog, questready.\n" ..
-        "3. Dynamic tokens: {name} {zone} {subzone} {hearth} {prevHome} {level} {race} {class} {skill} {skillRank} {flightFrom} {flightTo} {sleepPartner} {auctionItem} {auctionPrice} {partyMember} {healerName} {healSpell} {buffName} {bufferName} {killer} {deaths} {emoteTarget} {reqSkill} {reqRank} {gatherTarget} {questTarget} {questProgress} {questTitle} {questTurnIn} {nearbyMob}."
+        "2. Valid triggers: general, campfire, food, eat, drink, sleepingbag, hearthstone, flight, transport, travel, skillup, levelup, polymorph, cannibalize, auction, innbind, partyheal, randobuff, death, emotes, gatherfail, questprog, questready, autorun, follow, honorkill.\n" ..
+        "3. Dynamic tokens: {name} {zone} {subzone} {hearth} {prevHome} {level} {race} {class} {skill} {skillRank} {flightFrom} {flightTo} {sleepPartner} {auctionItem} {auctionPrice} {partyMember} {healerName} {healSpell} {buffName} {bufferName} {killer} {deaths} {emoteTarget} {reqSkill} {reqRank} {gatherTarget} {questTarget} {questProgress} {questTitle} {questTurnIn} {followTarget} {hkTarget} {hks} {nearbyMob}."
     )
     local guideH = guide.GetStringHeight and guide:GetStringHeight() or 92
     y = y - math.max(96, math.ceil(guideH) + 12)

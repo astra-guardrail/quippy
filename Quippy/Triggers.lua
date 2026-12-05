@@ -8,6 +8,7 @@ local wasWellFed = false
 local wasEating = false
 local wasDrinking = false
 local wasResting = false
+local wasInSleepingBag = false
 
 local pendingLine = nil
 local pendingMode = "campfire" -- "campfire", "food", "eat", "drink", or "polymorph"
@@ -304,7 +305,8 @@ local function generateLineForMode(mode, isReroll)
         return ns.GenerateQuestReadyLine(qr and qr.title or nil, qr and qr.dest or nil, qr and qr.id or nil, qr and qr.level or nil)
     elseif mode == "autorun" then
         local ar = isReroll and ns.lastAutorunContext or nil
-        return ns.GenerateAutorunLine(ar and ar.mounted or nil)
+        local mountedOv = (ar ~= nil) and ar.mounted or nil
+        return ns.GenerateAutorunLine(mountedOv)
     elseif mode == "follow" then
         local fc = isReroll and ns.lastFollowContext or nil
         return ns.GenerateFollowLine(fc and fc.target or nil)
@@ -1027,6 +1029,13 @@ local function tryConsumeGlobalCooldown()
     return true
 end
 
+local function isTriggerEnabled(key)
+    local db = ns.EnsureDB()
+    if not db.settings.enabled then return false end
+    if db.settings.triggers and db.settings.triggers[key] == false then return false end
+    return true
+end
+
 local pendingAfterCombatSkill = nil
 local pendingAfterCombatLevel = nil
 local pendingAfterCombatHK = nil
@@ -1150,13 +1159,6 @@ local lastCampfireCountAt = 0
 local lastWellFedCountAt = 0
 local lastMealCountAt = 0
 local lastDrinkCountAt = 0
-
-local function isTriggerEnabled(key)
-    local db = ns.EnsureDB()
-    if not db.settings.enabled then return false end
-    if db.settings.triggers and db.settings.triggers[key] == false then return false end
-    return true
-end
 
 local function onCampfireRestTriggered(sourceReason)
     local now = time()
@@ -1658,7 +1660,6 @@ end)
 
 -- Aura watcher for Cozy Fire / Campfire / Sleeping Bag (20s) / Well Fed / Eating / Drinking / Cannibalize
 local wasCannibalizing = false
-local wasInSleepingBag = false
 local sleepingBagTimer = nil
 local lastSleepingBagQuipAt = 0
 
@@ -2712,6 +2713,12 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
             return
         end
         local now = time()
+        -- Do not overwrite a higher-priority post-combat toast (Level-Up / HK / Quest Ready) that just popped!
+        if (now - lastAutoQuipAt) < 5 or (toastFrame and toastFrame:IsShown() and not toastFrame.hideAfterCombat) then
+            pendingCombatHeal = nil
+            pendingRandoBuff = nil
+            return
+        end
         if pendingCombatHeal then
             local ph = pendingCombatHeal
             pendingCombatHeal = nil
@@ -3118,6 +3125,12 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
             return
         end
         local now = time()
+        -- Do not overwrite a higher-priority post-combat toast (Level-Up / HK) that just popped!
+        if (now - lastAutoQuipAt) < 5 or (toastFrame and toastFrame:IsShown() and not toastFrame.hideAfterCombat) then
+            pendingQuestReady = nil
+            pendingQuestProg = nil
+            return
+        end
         if pendingQuestReady then
             local qr = pendingQuestReady
             pendingQuestReady = nil
@@ -3610,7 +3623,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 798)
+    f:SetSize(500, 826)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -3964,7 +3977,7 @@ local function registerBlizzardOptions()
     scroll:SetPoint("TOPLEFT", 4, -4)
     scroll:SetPoint("BOTTOMRIGHT", -26, 4)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(500, 784)
+    content:SetSize(500, 816)
     scroll:SetScrollChild(content)
     buildOptionsContents(content, false)
     panel.Refresh = function()

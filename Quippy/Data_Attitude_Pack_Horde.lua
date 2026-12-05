@@ -400,14 +400,14 @@ ns.AttitudeQuips.ORC.LEVEL_MILESTONE = {
 ns.AuctionQuips = ns.AuctionQuips or {}
 ns.AuctionQuips.AttitudePriced = ns.AuctionQuips.AttitudePriced or {}
 ns.AuctionQuips.AttitudePriced.ORC = {
-    { req = { "auctionItem", "auctionPrice" }, t = "Dropped {auctionPrice} on {auctionItem} — steep coin, yet worth every copper!" },
-    { req = { "auctionItem", "auctionPrice" }, t = "Snatched {auctionItem} fer {auctionPrice}! Now dat's an honest upgrade." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Paid {auctionPrice} fair and square fer {auctionItem}; let's put it to work!" },
-    { req = { "auctionItem", "auctionPrice" }, t = "Coin purse feels lighter by {auctionPrice}, yet {auctionItem} makes me grin wide." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Outbid da crowd at {auctionPrice} and walked off wit {auctionItem}!" },
-    { req = { "auctionItem", "auctionPrice" }, t = "No haggling needed when {auctionItem} sits right there fer {auctionPrice}." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Stout trade: {auctionPrice} outta me pouch, gleaming {auctionItem} in me grip!" },
-    { req = { "auctionItem", "auctionPrice" }, t = "Worth bleeding a few errands fer {auctionPrice} — {auctionItem} belongs wit me now." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Put {auctionItem} up fer {auctionPrice} — step up wit shiny coin and claim it!" },
+    { req = { "auctionItem", "auctionPrice" }, t = "Listed {auctionItem} at {auctionPrice}! Somebody smart's gonna snag dat quick!" },
+    { req = { "auctionItem", "auctionPrice" }, t = "Handed {auctionItem} to da clerk fer {auctionPrice}; fair price, no haggling!" },
+    { req = { "auctionItem", "auctionPrice" }, t = "Hope {auctionItem} brings home {auctionPrice} — me pack's lighter already!" },
+    { req = { "auctionItem", "auctionPrice" }, t = "Tossed {auctionItem} onto da auction board at {auctionPrice}! Come get it!" },
+    { req = { "auctionItem", "auctionPrice" }, t = "Asking {auctionPrice} fer prime {auctionItem} — worth every single copper!" },
+    { req = { "auctionItem", "auctionPrice" }, t = "Stout wares on offer: {auctionItem} up right now fer {auctionPrice}!" },
+    { req = { "auctionItem", "auctionPrice" }, t = "If somebody pays {auctionPrice} fer me {auctionItem}, dinner's gonna be huge!" },
 }
 
 ns.InnBindQuips = ns.InnBindQuips or {}
@@ -820,14 +820,14 @@ ns.AttitudeQuips.UNDEAD.LEVEL_MILESTONE = {
 ns.AuctionQuips = ns.AuctionQuips or {}
 ns.AuctionQuips.AttitudePriced = ns.AuctionQuips.AttitudePriced or {}
 ns.AuctionQuips.AttitudePriced.UNDEAD = {
-    { req = { "auctionItem", "auctionPrice" }, t = "Parted with {auctionItem} for {auctionPrice}—somebody clearly values vanity over thrift." },
-    { req = { "auctionItem", "auctionPrice" }, t = "My {auctionItem} fetched {auctionPrice}; commerce remains the gentlest form of plunder." },
-    { req = { "auctionItem", "auctionPrice" }, t = "A buyer claimed {auctionItem} at {auctionPrice}. May it serve them better than it served my pack." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Silver speaks cleanly: {auctionPrice} in hand, and {auctionItem} becomes someone else's burden." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Sold {auctionItem} for a tidy {auctionPrice}—I do admire an enthusiastic bidder." },
-    { req = { "auctionItem", "auctionPrice" }, t = "The ledger smiles upon me: {auctionItem} gone, {auctionPrice} safely weighed and pocketed." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Someone paid {auctionPrice} for {auctionItem} without blinking; taste is alive and well." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Bid closed on {auctionItem} at {auctionPrice}—a remarkably civilized exchange." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Placed {auctionItem} on the block at {auctionPrice}—let us see who values vanity over thrift." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Asking {auctionPrice} for {auctionItem}; commerce remains the gentlest form of plunder." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Offering {auctionItem} at {auctionPrice}. May some eager soul relieve my satchel of it." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Marked {auctionItem} down for {auctionPrice}—soon to become someone else's burden." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Posted {auctionItem} for a tidy {auctionPrice}—I do admire an enthusiastic bidder." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Entered {auctionItem} in the ledger at {auctionPrice}; now let coin and impatience do the rest." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Should someone pay {auctionPrice} for {auctionItem} without blinking, taste is alive and well." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Bidding opens on {auctionItem} at {auctionPrice}—a remarkably civilized arrangement." },
 }
 
 ns.InnBindQuips = ns.InnBindQuips or {}
@@ -1240,14 +1240,14 @@ ns.AttitudeQuips.TAUREN.LEVEL_MILESTONE = {
 ns.AuctionQuips = ns.AuctionQuips or {}
 ns.AuctionQuips.AttitudePriced = ns.AuctionQuips.AttitudePriced or {}
 ns.AuctionQuips.AttitudePriced.TAUREN = {
-    { req = { "auctionItem", "auctionPrice" }, t = "Fair exchange honors both hands — {auctionItem} found a new keeper for {auctionPrice}." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Glad {auctionItem} will serve someone well, and grateful for the {auctionPrice} in return." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Nothing should gather dust when another needs it; {auctionItem} moved on for {auctionPrice}." },
-    { req = { "auctionItem", "auctionPrice" }, t = "A quiet trade completed — {auctionPrice} received, and {auctionItem} travels onward." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Coin flows like spring melt when trade stays honest: {auctionItem} brought {auctionPrice}." },
-    { req = { "auctionItem", "auctionPrice" }, t = "May {auctionItem} prove steady for its buyer; {auctionPrice} will keep my pack well stocked." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Simple commerce, cleanly settled — {auctionItem} parted ways for {auctionPrice}." },
-    { req = { "auctionItem", "auctionPrice" }, t = "Lighter pack and fair reward: {auctionItem} fetched {auctionPrice} without fuss." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Fair exchange honors both hands — {auctionItem} now waits for a new keeper at {auctionPrice}." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Offering {auctionItem} for {auctionPrice}; may it serve its next traveler well." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Nothing should gather dust when another needs it; {auctionItem} is posted for {auctionPrice}." },
+    { req = { "auctionItem", "auctionPrice" }, t = "A quiet listing placed — {auctionItem} offered fairly at {auctionPrice}." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Coin flows like spring melt when trade stays honest: {auctionItem} goes up at {auctionPrice}." },
+    { req = { "auctionItem", "auctionPrice" }, t = "May {auctionItem} prove steady for whoever claims it at {auctionPrice}." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Simple commerce, cleanly listed — {auctionItem} awaits its buyer at {auctionPrice}." },
+    { req = { "auctionItem", "auctionPrice" }, t = "Lighter pack and honest asking price: {auctionItem} set down at {auctionPrice} without fuss." },
 }
 
 ns.InnBindQuips = ns.InnBindQuips or {}
