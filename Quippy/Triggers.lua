@@ -1057,71 +1057,142 @@ end
 local pendingAfterCombatSkill = nil
 local pendingAfterCombatLevel = nil
 local pendingAfterCombatHK = nil
-local lastHKQuipAt = 0
-local lastHKGuildAt = 0
+local HK = {
+    lastQuipAt = 0,
+    lastGuildAt = 0,
+    lastEventAt = 0,
+    lastSessionHKs = nil,
+    lastEnemyPlayer = "",
+    lastEnemyAt = 0,
+}
 
-local function fireHonorKillYell(victim, rank, wasQueued)
+local function fireHonorKillYell(victim, rank, wasQueued, isHonorAward)
     if not isTriggerEnabled("honorkill") then return end
-    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
-    if InCombatLockdown() then
-        pendingAfterCombatHK = { victim = victim or "", rank = rank or "" }
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        pendingAfterCombatHK = { victim = victim or "", rank = rank or "", isAward = isHonorAward and true or false, at = time() }
         return
     end
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
     local now = time()
-    if (now - lastHKQuipAt) < 30 then return end
-    lastHKQuipAt = now
+    if (now - HK.lastQuipAt) < 15 then return end
+    HK.lastQuipAt = now
     lastAutoQuipAt = now
     local line = ns.GenerateHonorKillLine(victim or "", rank or "")
     local reason
     if victim and victim ~= "" then
-        reason = string.format("Honorable Kill: %s%s (/yell)", victim, wasQueued and " — queued during combat" or "")
+        reason = string.format("Honorable Kill: %s%s (/yell)", victim, wasQueued and " — after combat" or "")
+    elseif isHonorAward then
+        reason = string.format("Honor Points Earned!%s (/yell)", wasQueued and " — after combat" or "")
     else
-        reason = "Honorable Kill! (/yell)"
+        reason = string.format("Honorable Kill!%s (/yell)", wasQueued and " — after combat" or "")
     end
     ns.SpeakLine(line, false, "honorkill", reason)
 end
 
--- Honorable Kill trigger (100% taint-free via CHAT_MSG_COMBAT_HONOR_GAIN):
---   1. Auto-posts click-free to Guild chat (/g) ending in [Quippy] (Blizzard permits SendChatMessage to GUILD!)
---   2. Pops the 1-click /yell battle-cry toast (immediately OOC or right when combat drops)
-ns.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
-    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
-    local low = msg:lower()
-    -- Skip generic BG bonus honor lines ("You have been awarded X honor points") — only fire on real HKs!
-    if not low:find("honorable kill", 1, true) then return end
+local function handleHonorGain(victim, rank, isHonorAward, countAsHK)
+    local now = time()
+    -- Deduplicate back-to-back CHAT_MSG_COMBAT_HONOR_GAIN + PLAYER_PVP_KILLS_CHANGED within 3s
+    if (now - HK.lastEventAt) < 3 then
+        -- If a queued HK had no victim yet and this second event brings a real victim name, upgrade it!
+        if pendingAfterCombatHK and pendingAfterCombatHK.victim == "" and victim and victim ~= "" then
+            pendingAfterCombatHK.victim = victim
+            pendingAfterCombatHK.rank = rank or ""
+        end
+        return
+    end
+    HK.lastEventAt = now
 
-    local victim = msg:match("^([^,%s]+)%s+dies") or ""
-    victim = victim:gsub("%-.*$", "")
-    local rank = msg:match("Rank:%s*([^%(]+)") or ""
-    rank = rank:gsub("^%s*(.-)%s*$", "%1")
+    if (not victim or victim == "") and HK.lastEnemyPlayer ~= "" and (now - HK.lastEnemyAt) <= 20 then
+        victim = HK.lastEnemyPlayer
+    end
 
     local _, stats = ns.EnsureDB()
-    stats.honorableKills = (stats.honorableKills or 0) + 1
-    if victim ~= "" then stats.lastHKTarget = victim end
+    if countAsHK then
+        stats.honorableKills = (stats.honorableKills or 0) + 1
+    end
+    if victim and victim ~= "" then stats.lastHKTarget = victim end
 
     -- 1. Click-free Guild chat announcement (works immediately, even during combat!)
     local db = ns.EnsureDB()
     local ch = (db.settings and db.settings.channel) or "SAY"
     if isTriggerEnabled("honorkillguild") and ch ~= "SELF" and IsInGuild and IsInGuild() and SendChat then
-        local now = time()
-        if (now - lastHKGuildAt) >= 30 then
-            lastHKGuildAt = now
-            local gLine = ns.GenerateHonorKillGuildLine and ns.GenerateHonorKillGuildLine(victim, rank)
+        if (now - HK.lastGuildAt) >= 20 then
+            HK.lastGuildAt = now
+            local gLine = ns.GenerateHonorKillGuildLine and ns.GenerateHonorKillGuildLine(victim or "", rank or "")
             if gLine and gLine ~= "" then
                 pcall(SendChat, sanitizeChatLine(gLine), "GUILD")
             end
         end
     end
 
-    -- 2. Battlefield /yell toast
+    -- 2. Battlefield /yell toast (queued cleanly until combat drops + short delay!)
     if not isTriggerEnabled("honorkill") then return end
-    if InCombatLockdown() then
-        pendingAfterCombatHK = { victim = victim, rank = rank }
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        pendingAfterCombatHK = { victim = victim or "", rank = rank or "", isAward = isHonorAward and true or false, at = now }
         return
     end
-    C_Timer.After(0.35, function()
-        fireHonorKillYell(victim, rank, false)
+    C_Timer.After(0.6, function()
+        fireHonorKillYell(victim or "", rank or "", false, isHonorAward)
     end)
+end
+
+-- Track hostile player targets so even secret-wrapped HK messages know {hkTarget}
+ns.RegisterEvent("PLAYER_TARGET_CHANGED", function()
+    if not UnitExists or not UnitExists("target") then return end
+    if UnitIsPlayer and UnitIsPlayer("target") and UnitIsEnemy and UnitIsEnemy("player", "target") then
+        local n = ns.SafeStr(UnitName("target"), "")
+        if n ~= "" then
+            HK.lastEnemyPlayer = n:gsub("%-.*$", "")
+            HK.lastEnemyAt = time()
+        end
+    end
+end)
+
+-- Snapshot PvP session HK count on login/zone so PLAYER_PVP_KILLS_CHANGED catches HKs even if chat text is secret!
+local function snapshotSessionHKs()
+    if GetPVPSessionStats then
+        local ok, hks = pcall(GetPVPSessionStats)
+        if ok and type(hks) == "number" then
+            HK.lastSessionHKs = hks
+        end
+    end
+end
+ns.RegisterEvent("PLAYER_ENTERING_WORLD", snapshotSessionHKs)
+ns.RegisterEvent("PLAYER_PVP_KILLS_CHANGED", function()
+    if not GetPVPSessionStats then return end
+    local ok, hks = pcall(GetPVPSessionStats)
+    if not ok or type(hks) ~= "number" then return end
+    local prev = HK.lastSessionHKs
+    HK.lastSessionHKs = hks
+    if prev ~= nil and hks > prev then
+        handleHonorGain("", "", false, true)
+    end
+end)
+
+-- Honorable Kill & Honor Points trigger (100% taint-free via CHAT_MSG_COMBAT_HONOR_GAIN):
+--   1. Auto-posts click-free to Guild chat (/g) ending in [Quippy] (works even in combat!)
+--   2. Pops the 1-click /yell battle-cry toast (after a clean delay OOC, or queued until combat drops!)
+ns.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
+    if ns.IsSecret(msg) then
+        -- Even if WoW Forever marks combat honor text as secret in combat, still trigger cleanly!
+        handleHonorGain("", "", false, true)
+        return
+    end
+    if type(msg) ~= "string" or msg == "" then return end
+    local low = msg:lower()
+    -- Skip Dishonorable Kills
+    if low:find("dishonorable", 1, true) then return end
+
+    local isHK = low:find("honorable kill", 1, true) ~= nil or low:find(" dies", 1, true) ~= nil
+    local isHonorAward = (not isHK) and (low:find("honor", 1, true) ~= nil)
+    if not isHK and not isHonorAward then return end
+
+    local victim = msg:match("^([^,%s]+)%s+dies") or ""
+    victim = victim:gsub("%-.*$", "")
+    local rank = msg:match("Rank:%s*([^%(]+)") or ""
+    rank = rank:gsub("^%s*(.-)%s*$", "%1")
+
+    handleHonorGain(victim, rank, isHonorAward, isHK)
 end)
 
 -- Cleanly hide any expired toast once combat ends, and fire any queued combat level-up, HK yell, or skill-up milestone
@@ -1141,7 +1212,16 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
     elseif pendingAfterCombatHK and not InCombatLockdown() then
         local hk = pendingAfterCombatHK
         pendingAfterCombatHK = nil
-        fireHonorKillYell(hk.victim, hk.rank, true)
+        -- Wait 0.8s after combat ends so brief PvP combat-flicker settles; re-queue if combat resumes!
+        C_Timer.After(0.8, function()
+            if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+                pendingAfterCombatHK = hk
+                return
+            end
+            if (time() - (hk.at or 0)) <= 180 then
+                fireHonorKillYell(hk.victim, hk.rank, true, hk.isAward)
+            end
+        end)
     elseif pendingAfterCombatSkill and not InCombatLockdown() then
         local sk = pendingAfterCombatSkill
         pendingAfterCombatSkill = nil
