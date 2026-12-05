@@ -3881,7 +3881,33 @@ ns.RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, _, sender)
     end
 end)
 
+local wasInPartyMode = false
+local lastPartyJoinAnnounceAt = 0
+
+local function isInStandardParty()
+    return (IsInGroup and IsInGroup() and true or false) and not (IsInRaid and IsInRaid() and true or false)
+end
+
 ns.RegisterEvent("GROUP_ROSTER_UPDATE", function()
+    local inParty = isInStandardParty()
+    if inParty and not wasInPartyMode then
+        local db = ns.EnsureDB()
+        local ch = (db.settings and db.settings.channel) or "SAY"
+        if db.settings and db.settings.enabled and db.settings.autoSpeakInParty and ch ~= "SELF" and SendChat then
+            local now = time()
+            if (now - lastPartyJoinAnnounceAt) >= 15 then
+                lastPartyJoinAnnounceAt = now
+                C_Timer.After(1.2, function()
+                    if not isInStandardParty() then return end
+                    local curDb = ns.EnsureDB()
+                    if not (curDb.settings and curDb.settings.enabled and curDb.settings.autoSpeakInParty) then return end
+                    pcall(SendChat, "[Quippy AddOn: Party mode engaged]", "PARTY")
+                end)
+            end
+        end
+    end
+    wasInPartyMode = inParty
+
     if not (IsInGroup and IsInGroup()) then return end
     C_Timer.After(3.0, broadcastVersionToPeers)
 end)
@@ -3893,6 +3919,7 @@ ns.RegisterEvent("PLAYER_LOGIN", function()
         pcall(regFn, VER_PREFIX)
     end
 
+    wasInPartyMode = isInStandardParty()
     wasAtCampfire, wasWellFed, wasEating, wasDrinking, _, _, wasInSleepingBag = scanPlayerAuras()
     wasResting = IsResting and (IsResting() and true or false) or false
     snapshotPrevHome()
