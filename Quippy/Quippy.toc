@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Quippy
-## Notes: A Role-Playing Assistant for WoW Forever with 15,000+ in-character RP quips — 9 playable race Attitudes, auto-speak party banter & heals, passing buffs, 1,060+ death lines, 800 autorun lines, 627+ social emotes, quest progress & turn-ins, flights, docks, sleeping bags, AH, inns & Customize Quips!
+## Notes: A Role-Playing Assistant for WoW Forever with 19,000+ hand-crafted in-character RP quips — 9 playable race Attitudes, auto-speak party banter & heals, passing buffs, 1,060+ death lines, 800 autorun lines, 1,977+ social emotes, quest progress & turn-ins, flights, docks, sleeping bags, AH, inns & Customize Quips!
 ## Author: Quippy
 ## Version: 1.5.0
 ## X-Curse-Project-ID: 1850843
@@ -37,5 +37,9 @@ Data_Attitude_Orc.lua
 Data_Attitude_Undead.lua
 Data_Attitude_Tauren.lua
 Data_Attitude_Troll.lua
+Data_Attitude_Pack_Alliance.lua
+Data_Attitude_Pack_Horde.lua
+Data_Emotes_Alliance.lua
+Data_Emotes_Horde.lua
 CustomQuips.lua
 Triggers.lua
