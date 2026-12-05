@@ -107,6 +107,7 @@ function ns.EnsureDB()
             gatherfail = true,
             questprog = true,
             questready = true,
+            autorun = true,
         },
         skillSteps = {
             gathering = 1,
@@ -122,7 +123,7 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -139,6 +140,7 @@ function ns.EnsureDB()
         if s.triggers.gatherfail == nil then s.triggers.gatherfail = true end
         if s.triggers.questprog == nil then s.triggers.questprog = true end
         if s.triggers.questready == nil then s.triggers.questready = true end
+        if s.triggers.autorun == nil then s.triggers.autorun = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -2458,6 +2460,39 @@ function ns.GenerateQuestReadyLine(questTitle, turnInDest)
     return ns.ApplyAttitudeTone(line or string.format("That wraps up '%s'—time to turn it in!", qTitle), att), "questready"
 end
 
+-- Long Autorun (>20s continuous travel) RP quip generator (OnFoot vs Mounted + Party + Atmosphere + 9 Attitudes!)
+function ns.GenerateAutorunLine(mountedOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local isMounted = (mountedOverride ~= nil) and mountedOverride or (IsMounted and (IsMounted() and true or false) or false)
+    ns.lastAutorunContext = { mounted = isMounted }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("autorun", ctx)
+        if cLine then return cLine, "autorun" end
+    end
+
+    -- Party road banter (~25% when grouped) or Time-of-Day/Zone Atmosphere (~15%)
+    local pTravel = tryPickPartyQuip("Travel", ctx, att, 0.25)
+    if pTravel then return pTravel, "autorun" end
+    local atmLine = tryPickAtmosphereChillLine(ctx, att, 0.15)
+    if atmLine then return atmLine, "autorun" end
+
+    local AR = ns.AutorunQuips
+    if not AR then
+        return ns.GenerateTravelLine(isMounted and "riding" or "running")
+    end
+
+    if att ~= "NEUTRAL" and AR.Attitude and AR.Attitude[att] and math.random() < 0.40 then
+        local aLine = ns.PickTemplatedLine(AR.Attitude[att], ctx)
+        if aLine then return aLine, "autorun" end
+    end
+
+    local pool = isMounted and AR.Mounted or AR.OnFoot
+    local line = ns.PickTemplatedLine(pool, ctx)
+    return ns.ApplyAttitudeTone(line or "Mile after steady mile—my boots seem to know the road all on their own.", att), "autorun"
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -2754,6 +2789,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.QuestProgressQuips)
     total = total + countTbl(ns.QuestReadyQuips)
     total = total + countTbl(ns.AtmosphereQuips)
+    total = total + countTbl(ns.AutorunQuips)
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
     end
@@ -2880,9 +2916,12 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "random" or cmd == "any" then
         local line = ns.GenerateArbitraryLine()
         ns.SpeakLine(line, true, "arbitrary")
-    elseif cmd == "travel" or cmd == "road" or cmd == "autorun" then
+    elseif cmd == "travel" or cmd == "road" then
         local line = ns.GenerateTravelLine()
         ns.SpeakLine(line, true, "travel")
+    elseif cmd == "autorun" or cmd == "trek" or cmd == "longrun" then
+        local line = ns.GenerateAutorunLine()
+        ns.SpeakLine(line, true, "autorun")
     elseif cmd == "run" or cmd == "running" or cmd == "walk" then
         local line = ns.GenerateTravelLine("running")
         ns.SpeakLine(line, true, "travel")

@@ -34,6 +34,7 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "gatherfail",  label = "Can't Gather Yet" },
     { key = "questprog",   label = "Quest Progress" },
     { key = "questready",  label = "Quest Turn-In" },
+    { key = "autorun",     label = "Autorun (20s+)" },
 }
 
 local VALID_TRIGGER_KEYS = {}
@@ -100,6 +101,8 @@ local TRIGGER_ALIASES = {
     ["qprog"] = "questprog",
     ["turnin"] = "questready",
     ["qready"] = "questready",
+    ["trek"] = "autorun",
+    ["longrun"] = "autorun",
 }
 
 function ns.NormalizeCustomTriggerKey(key)

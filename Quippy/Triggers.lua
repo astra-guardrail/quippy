@@ -199,6 +199,7 @@ local TRIGGER_LABELS = {
     gatherfail  = "Can't Gather Yet",
     questprog   = "Quest Progress",
     questready  = "Quest Turn-In",
+    autorun     = "Long Trek",
     cannibalize = "Cannibalize",
 }
 
@@ -206,6 +207,7 @@ local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
     { key = "custom",      label = "Custom Quips" },
     { key = "travel",      label = "On the Road" },
+    { key = "autorun",     label = "Autorun (20s+)" },
     { key = "flight",      label = "In Flight" },
     { key = "transport",   label = "Docks / Transport" },
     { key = "sleepingbag", label = "Sleeping Bag" },
@@ -296,6 +298,9 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "questready" then
         local qr = isReroll and ns.lastQuestReadyContext or nil
         return ns.GenerateQuestReadyLine(qr and qr.title or nil, qr and qr.dest or nil)
+    elseif mode == "autorun" then
+        local ar = isReroll and ns.lastAutorunContext or nil
+        return ns.GenerateAutorunLine(ar and ar.mounted or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -2996,6 +3001,82 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
     end)
 end)
 
+-- =========================================================================
+-- LONG AUTORUN / CONTINUOUS ROAD TREK (>20s) DETECTOR (Zero-Polling!)
+-- =========================================================================
+
+local autorunTimer = nil
+local lastAutorunQuipAt = 0
+
+local function cancelAutorunTimer()
+    if autorunTimer then
+        autorunTimer:Cancel()
+        autorunTimer = nil
+    end
+end
+
+local function isActivelyMovingOnGround()
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return false end
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
+    if UnitOnTaxi and UnitOnTaxi("player") then return false end
+    if IsSwimming and IsSwimming() then return false end
+    if ns.IsInSleepingBag and ns.IsInSleepingBag() then return false end
+    if GetUnitSpeed then
+        local ok, spd = pcall(GetUnitSpeed, "player")
+        if ok and ns.SafeNum(spd, 0) > 0.1 then
+            return true
+        end
+    end
+    return false
+end
+
+local function armAutorunTimer(viaAutoRunToggle)
+    if autorunTimer then return end
+    if not isTriggerEnabled("autorun") then return end
+    local now = time()
+    if (now - lastAutorunQuipAt) < 180 then return end
+
+    local startedViaToggle = viaAutoRunToggle and true or false
+    autorunTimer = C_Timer.NewTimer(20, function()
+        autorunTimer = nil
+        if not isTriggerEnabled("autorun") then return end
+        if not isActivelyMovingOnGround() then return end
+        local tNow = time()
+        if (tNow - lastAutorunQuipAt) < 180 then return end
+        if not tryConsumeGlobalCooldown() then return end
+        lastAutorunQuipAt = tNow
+
+        local isMounted = IsMounted and (IsMounted() and true or false) or false
+        local line = ns.GenerateAutorunLine(isMounted)
+        local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "Azeroth")
+        local modeVerb = isMounted and "Riding" or (startedViaToggle and "Autorunning" or "Running")
+        ns.SpeakLine(line, false, "autorun", string.format("%s steadily for 20s+ across %s", modeVerb, z))
+    end)
+end
+
+if hooksecurefunc and type(ToggleAutoRun) == "function" then
+    hooksecurefunc("ToggleAutoRun", function()
+        C_Timer.After(0.15, function()
+            if isActivelyMovingOnGround() then
+                armAutorunTimer(true)
+            else
+                cancelAutorunTimer()
+            end
+        end)
+    end)
+end
+
+ns.RegisterEvent("PLAYER_STARTED_MOVING", function()
+    if isActivelyMovingOnGround() then
+        armAutorunTimer(false)
+    end
+end)
+
+ns.RegisterEvent("PLAYER_STOPPED_MOVING", cancelAutorunTimer)
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", cancelAutorunTimer)
+ns.RegisterEvent("PLAYER_DEAD", cancelAutorunTimer)
+ns.RegisterEvent("PLAYER_CONTROL_LOST", cancelAutorunTimer)
+
 -- Snapshot buffs & HP silently on login/reload/zone-in so existing buffs never falsely fire
 ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
     auraWarmupUntil = (GetTime and GetTime() or 0) + 4.0
@@ -3226,6 +3307,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "gatherfail",  label = "Can't Gather Yet (Low Rank)",col = 1, row = 8 },
         { key = "questprog",   label = "Quest Slay / Collect",       col = 0, row = 9 },
         { key = "questready",  label = "Quest Ready to Turn In",     col = 1, row = 9 },
+        { key = "autorun",     label = "Autorun / Long Trek (20s)",  col = 0, row = 10 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -3238,7 +3320,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 236, y - td.row * 24)
     end
-    y = y - 250
+    y = y - 274
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -3326,7 +3408,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 774)
+    f:SetSize(500, 798)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -3680,7 +3762,7 @@ local function registerBlizzardOptions()
     scroll:SetPoint("TOPLEFT", 4, -4)
     scroll:SetPoint("BOTTOMRIGHT", -26, 4)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(500, 760)
+    content:SetSize(500, 784)
     scroll:SetScrollChild(content)
     buildOptionsContents(content, false)
     panel.Refresh = function()

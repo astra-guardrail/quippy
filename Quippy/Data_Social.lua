@@ -720,3 +720,125 @@ ns.RandoBuffQuips = {
         },
     },
 }
+
+
+-- =========================================================================
+-- 4. LONG AUTORUN / CONTINUOUS ROAD TREK (>20s) QUIPS (86 unique lines!)
+-- =========================================================================
+ns.AutorunQuips = {
+    -- Running continuously on foot for >20s (25 lines)
+    OnFoot = {
+        "Left boot, right boot, repeat—my legs seem to have taken charge while my mind wanders over {zone}.",
+        "Twenty paces turned into a league before I even noticed—there is a quiet trance to a long road through {zone}.",
+        "One day I shall ask a cartographer why every single errand in {zone} sits on the far horizon.",
+        "I have been striding straight ahead long enough to wear a groove into the trail of {subzone}.",
+        "Funny how your feet find their own steady rhythm once the road stretches open across {zone}.",
+        "Just me, the wind, and enough miles of {zone} to make any cobbler back in {hearth} weep with joy.",
+        "At this steady clip I am going to walk straight off the edge of the map if I do not keep an eye on the turns.",
+        "Half asleep on my feet and still making brisk time through {subzone}—now that is veteran footwork.",
+        "Every bend in {zone} promises the end of the march, and every bend reveals another mile of trail.",
+        "No hurry, no ambush, just honest leather slapping the dirt across {zone}.",
+        "If someone asked me to count how many leagues I have marched on pure habit, I would lose count before noon.",
+        "A long straight road through {subzone} is practically an invitation to daydream—just watch out for cliffs.",
+        "My boots know the rhythm of {zone} better than my own thoughts do right now.",
+        "Keep moving forward and let the scenery roll by—finest way to clear a crowded head.",
+        "I swear {zone} stretches itself an extra half-mile whenever it sees a traveler walking on foot.",
+        "Legs moving on their own, pack swaying in time, and the wide sky of {zone} overhead.",
+        "Somewhere back in {hearth} there is a soft chair waiting—until then, onward across {subzone}!",
+        "Walking long enough to fall into that peaceful road-hum where even your armor stops rattling so loud.",
+        "Note to self: do not daydream so hard on a long stretch of {zone} that I jog straight into a camp of brigands.",
+        "Mile after quiet mile through {zone}—at least my calves will be carved from granite by sundown.",
+        "Who needs a fancy carriage when stubborn boots and an open trail carry you clear across {zone}?",
+        "Watching landmarks creep closer on the horizon of {subzone}—slowly, steadily, step by step.",
+        "My stride has settled into an effortless cruise; wake me if a tree jumps into the road.",
+        "There is a strange comfort in a long uninterrupted stretch of road—nothing to swing at, nowhere to rush.",
+        "Still striding strong across {zone}—at this rate I shall outwalk half the couriers in Azeroth.",
+    },
+
+    -- Riding mounted continuously for >20s (25 lines)
+    Mounted = {
+        "Easy gallop, slack reins, and the wide roads of {zone} unspooling smoothly beneath us.",
+        "My mount has found its cruising stride—I barely have to steer while {subzone} glides past.",
+        "Wind humming past my cloak and steady hoofbeats eating up the leagues across {zone}.",
+        "Nothing beats settling deep into the saddle and letting a long straight stretch of {zone} roll by.",
+        "Good beast—keeps a truer line down the trail of {subzone} than half the travelers I know.",
+        "At a steady lope like this, even the far side of {zone} starts looking neighborly.",
+        "Hands light on the reins, eyes on the horizon—pure saddle-bound serenity across {zone}.",
+        "Just hoofbeats, breeze, and the long ribbon of road stretching ahead through {subzone}.",
+        "Almost drifted into a daydream up here in the saddle—thank goodness my steed watches for boulders.",
+        "A fine rhythm to a long ride: dust rising behind us and fresh skies opening over {zone}.",
+        "Remember walking all these miles on foot? My boots certainly do not miss it out here in {zone}!",
+        "Cruising smoothly through {subzone}—may the trail stay clear and the wind stay at our backs.",
+        "Every league we cover at a steady gallop feels like stolen time from the long road back to {hearth}.",
+        "My mount seems quite content to keep rolling straight across {zone} until sundown.",
+        "Long stretches like this are what a trusty saddle was made for—no rush, just open trail.",
+        "Letting the reins rest easy while we skim across {subzone} at an unhurried clip.",
+        "The world looks twice as grand from horseback when the road runs clear for miles.",
+        "Steady hooves, quiet road, and the breeze of {zone} doing all the talking.",
+        "If we keep this smooth pace across {zone}, we will reach our mark before the campfire even cools.",
+        "Just watch out for stray roots and sudden cliffs while we cruise across {subzone}!",
+        "My steed knows this cruising gait by heart—head down, stride long, eating up {zone} mile by mile.",
+        "No shouting, no clashing steel—just a long, peaceful ride down the heart of {zone}.",
+        "Settled in for the long haul across {subzone}; finest travel music in Azeroth is a steady gallop.",
+        "Leaning into the breeze as {zone} opens wide ahead—hard to ask for a smoother ride.",
+        "Still rolling briskly down the trail—may every road in Azeroth stay half this open.",
+    },
+
+    -- Race-Attitude Long Autorun / Road-Trance Musings (9 playable races x 4 lines = 36 lines)
+    Attitude = {
+        HUMAN = {
+            "A steady pace and a clear horizon across {zone}—nothing clears a traveler's mind like a long road.",
+            "Mile after honest mile through {subzone}; keep eyes forward and stride true.",
+            "There is a quiet nobility to a long march when the trail lies open and peaceful.",
+            "Steady onward through {zone}—every league brings us closer to hearth and honor.",
+        },
+        DWARF = {
+            "Aye, now that's a proper stretch o' road through {zone}! Me boots are practically walkin' themselves!",
+            "Hoo! Keep rollin' steady through {subzone}—we'll earn a cold mug at the far end o' this trek!",
+            "Nothin' like a long, uninterrupted haul across {zone} ta work up a mighty thirst!",
+            "Steady as granite down the trail—just mind ye don't daydream straight into a ravine!",
+        },
+        NIGHTELF = {
+            "In quiet rhythm we glide onward through {zone}, letting the long path unfold without haste.",
+            "Step follows step across {subzone} like moonlight drifting silently over calm water.",
+            "A long unbroken road teaches patience; listen to the breeze as {zone} slips quietly past.",
+            "Unrushed and steady beneath open skies—the miles of {zone} pass like fallen leaves.",
+        },
+        GNOME = {
+            "Splendid cruising velocity! At this exact sustained pace, we shall traverse {zone} right on schedule!",
+            "Fascinating how locomotion becomes practically self-sustaining once you hit a brisk groove in {subzone}!",
+            "Hands off the steering levers—well, mostly—while we breeze cleanly across {zone}!",
+            "One day I'll invent self-guiding travel boots for long treks like {zone}! Until then, onward!",
+        },
+        SKYBORNE = {
+            "A smooth, effortless glide down the open miles of {zone}—graceful even without leaving the ground.",
+            "Let the breeze sweep past our shoulders while {subzone} unrolls cleanly ahead.",
+            "There is a refined stillness to covering great distance across {zone} without breaking stride.",
+            "Forward with steady poise—every long stretch of {zone} bends eventually to patience.",
+        },
+        ORC = {
+            "Ha! Strong legs, open trail, and miles of {zone} falling behind our boots!",
+            "Steady march through {subzone}—no stopping until we reach the next fight or the next fire!",
+            "Good pace, clear wind! A true warrior eats up the leagues of {zone} without a single grumble!",
+            "Onward! Every long stretch of road only makes the next clash sweeter!",
+        },
+        UNDEAD = {
+            "Forward, ever forward through {zone}—how delightfully hypnotic an endless stretch of dirt can be.",
+            "One foot after another across {subzone} until either the horizon gives up or my boots dissolve.",
+            "A remarkably tranquil trek across {zone}; almost makes one forget how dreadful the neighborhood usually is.",
+            "Drifting briskly onward—do wake me if we stumble across something mildly interesting in {subzone}.",
+        },
+        TAUREN = {
+            "With unhurried grace we cross the wide lands of {zone}, step by steady step.",
+            "The road through {subzone} stretches far, yet a calm spirit never tires of the horizon.",
+            "Listen to the rhythm of the earth beneath us as we travel gently across {zone}.",
+            "Long trails bring quiet wisdom; walk lightly and watch the skies of {zone}.",
+        },
+        TROLL = {
+            "Ooh yeah, cruisin' smooth down de roads of {zone}—no rush at all, mon!",
+            "Just rollin' steady through {subzone}, lettin' de breeze carry all de worries away.",
+            "Heh, me feet got de rhythm locked in now—we gonna glide clear across {zone} like nothin'!",
+            "Easy pace, wide trail, good vibes all across {zone}—keep it rollin', mon!",
+        },
+    },
+}
