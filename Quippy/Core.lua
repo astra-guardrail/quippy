@@ -83,7 +83,7 @@ function ns.EnsureDB()
         toastDuration = 25,        -- seconds before toast auto-dismisses
         channel = "SAY",           -- SAY, EMOTE, PARTY, SELF
         showToast = true,
-        autoSpeakInParty = false,   -- When true & in a 2-5 player party, auto-sends triggers straight to /party with no click (Questie-style)
+        autoSpeakInParty = true,    -- Default ON: in a 2-5 player party, auto-sends triggers straight to /party with no click (toggleable off)
         defaultQuipMode = "RANDOM", -- RANDOM or CUSTOM (plain /quip outside active triggers)
         customBlendMode = "BLEND",  -- BLEND (50/50 mix) or ONLY (100% custom when defined for a trigger)
         triggers = {
@@ -118,7 +118,7 @@ function ns.EnsureDB()
     local s = QuippyDB.settings
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
-    if s.autoSpeakInParty == nil then s.autoSpeakInParty = false end
+    if s.autoSpeakInParty == nil then s.autoSpeakInParty = true end
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
