@@ -83,6 +83,7 @@ function ns.EnsureDB()
         toastDuration = 25,        -- seconds before toast auto-dismisses
         channel = "SAY",           -- SAY, EMOTE, PARTY, SELF
         showToast = true,
+        autoSpeakInParty = false,   -- When true & in a 2-5 player party, auto-sends triggers straight to /party with no click (Questie-style)
         defaultQuipMode = "RANDOM", -- RANDOM or CUSTOM (plain /quip outside active triggers)
         customBlendMode = "BLEND",  -- BLEND (50/50 mix) or ONLY (100% custom when defined for a trigger)
         triggers = {
@@ -117,6 +118,7 @@ function ns.EnsureDB()
     local s = QuippyDB.settings
     if not s.globalCooldown then s.globalCooldown = 60 end
     if not s.toastDuration then s.toastDuration = 25 end
+    if s.autoSpeakInParty == nil then s.autoSpeakInParty = false end
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
@@ -3054,6 +3056,10 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "toggle" then
         db.settings.enabled = not db.settings.enabled
         ns.Print("Quippy triggers " .. (db.settings.enabled and "|cff10b981ENABLED|r" or "|cffef4444DISABLED|r"))
+    elseif cmd == "autoparty" then
+        db.settings.autoSpeakInParty = not db.settings.autoSpeakInParty
+        if ns.RefreshOptionsPanels then ns.RefreshOptionsPanels() end
+        ns.Print("Auto-Speak in Party (no click): " .. (db.settings.autoSpeakInParty and "|cff10b981ENABLED|r (triggers auto-send to /party when grouped)" or "|cffef4444DISABLED|r (always show click-to-say toast)"))
     elseif cmd == "channel" then
         local ch = (arg or ""):upper()
         if ch == "SAY" or ch == "PARTY" or ch == "EMOTE" or ch == "SELF" then

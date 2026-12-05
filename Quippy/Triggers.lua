@@ -916,7 +916,8 @@ end
 
 ns.ShowToast = showToast
 
--- Always prompts via the compact click-to-say toast on automatic triggers (never auto-fires /say).
+-- Prompts via click-to-say toast on open-world /say (per Blizzard hardware-event rules),
+-- OR auto-speaks straight to /party with zero click when "Auto-Speak in Party" is enabled!
 function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
     if not line or line == "" then return end
     local db = ns.EnsureDB()
@@ -939,6 +940,21 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
         if SendChat then
             SendChat(sanitizeChatLine(line), ch)
             return
+        end
+    end
+
+    -- Optional Questie-style Auto-Speak in Party (no click needed — Blizzard permits SendChatMessage to PARTY!)
+    -- Keeps passing-stranger buffs on /say toast so the stranger outside your party actually sees your thanks.
+    if not fromHardwareEvent and db.settings and db.settings.autoSpeakInParty and ch ~= "SELF" and mode ~= "randobuff" and SendChat then
+        local inParty = (IsInGroup and IsInGroup()) and not (IsInRaid and IsInRaid())
+        if inParty then
+            local ok = pcall(SendChat, sanitizeChatLine(line), "PARTY")
+            if ok then
+                ns.lastShownQuip = line
+                ns.lastShownMode = mode or "campfire"
+                ns.lastShownReason = triggerReason or ""
+                return
+            end
         end
     end
 
@@ -3122,7 +3138,25 @@ local function buildOptionsContents(parent, isStandalone)
             end
         end
     end
-    y = y - 34
+    y = y - 28
+
+    local autoPartyCb = addCheckbox("Auto-speak triggers in Party (no click, Questie-style)",
+        function() return ns.EnsureDB().settings.autoSpeakInParty end,
+        function(v) ns.EnsureDB().settings.autoSpeakInParty = v end,
+        leftX, y)
+    autoPartyCb:SetScript("OnEnter", function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Auto-Speak in Party", 1, 0.85, 0.35)
+            GameTooltip:AddLine("When in a 2-5 player party, automatically sends triggered quips straight to /party without needing a click.", 1, 1, 1, true)
+            GameTooltip:AddLine("Solo /say and passing-stranger buffs still use the 1-click toast (Blizzard requires a click for open-world /say).", 0.8, 0.85, 0.9, true)
+            GameTooltip:Show()
+        end
+    end)
+    autoPartyCb:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    y = y - 30
 
     -- Sliders helper (native WoW slider look)
     local sliderIdx = 0
@@ -3292,7 +3326,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 750)
+    f:SetSize(500, 774)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -3646,7 +3680,7 @@ local function registerBlizzardOptions()
     scroll:SetPoint("TOPLEFT", 4, -4)
     scroll:SetPoint("BOTTOMRIGHT", -26, 4)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(500, 730)
+    content:SetSize(500, 760)
     scroll:SetScrollChild(content)
     buildOptionsContents(content, false)
     panel.Refresh = function()
