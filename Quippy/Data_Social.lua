@@ -1345,7 +1345,7 @@ ns.AutorunQuips = {
                 "A steady pace, a bleak sky, and zero interruptions. Almost pleasant, really.",
                 "Whoever laid out the roads of {zone} clearly had a grudge against footwear.",
                 "We press onward through {subzone}, because turning back would require admitting this was a poor idea.",
-                "Every milestone in {zone} looks suspiciously like the last one. How delightfully grim.",
+                "Every milestone in {zone} looks suspiciously like the last one. How dreadfully predictable.",
                 "One might call this a scenic journey across {zone}, provided one's standards are buried six feet deep.",
                 "Silence, dust, and a relentless trudge. Frankly, it beats most tavern company.",
                 "The wind in {subzone} howls like a mourning choir, yet somehow lacks the decency to carry me.",

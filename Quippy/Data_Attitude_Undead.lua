@@ -8,7 +8,7 @@ ns.AttitudeQuips.UNDEAD = {
     -- ===================== SKILL_UNLOCK_GATHER (35) =====================
     SKILL_UNLOCK_GATHER = {
         "At last I may claim {skillUnlock} without humiliating myself in the dirt. ({skill} {skillRank})",
-        "How delightfully grim—{skillUnlock} is finally within my grasp. ({skill} {skillRank})",
+        "At last—{skillUnlock} is finally within my grasp. ({skill} {skillRank})",
         "Marvelous. I am now officially qualified to pry {skillUnlock} from the reluctant earth. ({skill} {skillRank})",
         "The wilds may stop hiding {skillUnlock}; my patience has finally caught up to it. ({skill} {skillRank})",
         "A modest triumph over nature: {skillUnlock} now yields to my hands. ({skill} {skillRank})",
@@ -47,7 +47,7 @@ ns.AttitudeQuips.UNDEAD = {
     -- ===================== SKILL_UNLOCK_CRAFT (30) =====================
     SKILL_UNLOCK_CRAFT = {
         "At last I can fashion {skillUnlock} without offending the laws of dignity. ({skill} {skillRank})",
-        "How delightfully grim—{skillUnlock} is now well within my sinister little repertoire. ({skill} {skillRank})",
+        "Marvelous—{skillUnlock} is now well within my sinister little repertoire. ({skill} {skillRank})",
         "My hands have finally grown clever enough to produce {skillUnlock}. Try to contain your awe. ({skill} {skillRank})",
         "Tragically impressive: I am now fit to craft {skillUnlock} on demand. ({skill} {skillRank})",
         "A refined milestone—{skillUnlock} can now be conjured from raw stubbornness and skill. ({skill} {skillRank})",
@@ -80,7 +80,7 @@ ns.AttitudeQuips.UNDEAD = {
 
     -- ===================== SKILL_UNLOCK_LOCK (15) =====================
     SKILL_UNLOCK_LOCK = {
-        "How delightfully grim—{skillUnlock} will no longer keep its precious secrets from me. ({skill} {skillRank})",
+        "About time—{skillUnlock} will no longer keep its precious secrets from me. ({skill} {skillRank})",
         "Do inform the locksmiths that {skillUnlock} is now merely a polite suggestion. ({skill} {skillRank})",
         "My picks have grown bold enough to humiliate {skillUnlock}. ({skill} {skillRank})",
         "A touching faith people place in iron—yet {skillUnlock} now yields to my touch. ({skill} {skillRank})",
@@ -101,7 +101,7 @@ ns.AttitudeQuips.UNDEAD = {
     HERB_PICKED = {
         { req = "pickedHerb", t = "Plucked {pickedHerb} right from the soil—such a tragic end to its peaceful little life. (Herbalism {skillRank})" },
         { req = "pickedHerb", t = "Fresh {pickedHerb}, severed cleanly before it could even object. (Herbalism {skillRank})" },
-        { req = "pickedHerb", t = "How delightfully grim, harvesting {pickedHerb} out of the damp weeds like a proper apothecary. (Herbalism {skillRank})" },
+        { req = "pickedHerb", t = "Quite tidy, harvesting {pickedHerb} out of the damp weeds like a proper apothecary. (Herbalism {skillRank})" },
         { req = "pickedHerb", t = "Another sprig of {pickedHerb} uprooted for dark—or at least mildly profitable—purposes. (Herbalism {skillRank})" },
         { req = "pickedHerb", t = "Do forgive the intrusion, {pickedHerb}, though you were clearly wasted on this hillside. (Herbalism {skillRank})" },
         { req = "pickedHerb", t = "Nicely gathered {pickedHerb}, without bruising a single pathetic petal. (Herbalism {skillRank})" },
@@ -158,7 +158,7 @@ ns.AttitudeQuips.UNDEAD = {
     -- ===================== SKILLUP_GATHER (45) =====================
     SKILLUP_GATHER = {
         "Marginally less clumsy at stripping the countryside bare. ({skill} {skillRank})",
-        "How delightfully grim—even the dirt yields faster to me now. ({skill} {skillRank})",
+        "How convenient—even the dirt yields faster to me now. ({skill} {skillRank})",
         "A tiny victory over stubborn nature, achieved with minimal enthusiasm. ({skill} {skillRank})",
         "Tragically impressive how quickly one learns to plunder the wilds cleanly. ({skill} {skillRank})",
         "My touch grows surer, and the landscape grows noticeably poorer. ({skill} {skillRank})",
@@ -207,7 +207,7 @@ ns.AttitudeQuips.UNDEAD = {
     -- ===================== SKILLUP_CRAFT (45) =====================
     SKILLUP_CRAFT = {
         "Marginally less hideous than my last attempt. Progress, I suppose. ({skill} {skillRank})",
-        "How delightfully grim—my handiwork is actually starting to look intentional. ({skill} {skillRank})",
+        "Astonishing—my handiwork is actually starting to look intentional. ({skill} {skillRank})",
         "A refined improvement, achieved through grim repetition and mild disdain. ({skill} {skillRank})",
         "Tragically impressive. One more step and I might even tolerate my own craftsmanship. ({skill} {skillRank})",
         "My technique grows cleaner, though my enthusiasm remains tastefully deadpan. ({skill} {skillRank})",
@@ -257,7 +257,7 @@ ns.AttitudeQuips.UNDEAD = {
     SKILLUP_COMBAT = {
         "My form grows sharper—how dreadfully unfortunate for whoever crosses me next. ({skill} {skillRank})",
         "A cleaner strike, a tidier finish. Do try not to bleed on the carpet. ({skill} {skillRank})",
-        "How delightfully grim—I am getting altogether too efficient at ending arguments. ({skill} {skillRank})",
+        "Well then—I am getting altogether too efficient at ending arguments. ({skill} {skillRank})",
         "Tragically impressive how swiftly violence becomes muscle memory. ({skill} {skillRank})",
         "Marginally less sloppy in the fray; my enemies really ought to appreciate the polish. ({skill} {skillRank})",
         "Another grim nuance of combat mastered—purely in the interest of self-preservation, of course. ({skill} {skillRank})",
@@ -305,7 +305,7 @@ ns.AttitudeQuips.UNDEAD = {
     -- ===================== LEVELUP (50) =====================
     LEVELUP = {
         "A flash of golden drama, and somehow I am even more formidable than five seconds ago. (Level {level})",
-        "How delightfully grim—I grow stronger while my enemies remain stubbornly optimistic. (Level {level})",
+        "Amusing—I grow stronger while my enemies remain stubbornly optimistic. (Level {level})",
         "Tragically impressive. Another rung climbed on Azeroth's endless ladder of peril. (Level {level})",
         "Do try not to stare; sudden surges of seasoned might are terribly common with me. (Level {level})",
         "Marginally less fragile than yesterday, which passes for celebration out here. (Level {level})",
@@ -785,7 +785,7 @@ ns.AttitudeQuips.UNDEAD = {
     -- ===================== CANNIBALIZE (15) =====================
     CANNIBALIZE = {
         "Waste not, want not—do try not to look so scandalized at practical field dining.",
-        "How delightfully grim. Freshly vanquished, locally sourced, and entirely free of tavern markup.",
+        "Freshly vanquished, locally sourced, and entirely free of tavern markup. Quite practical.",
         "A brisk battlefield repast—cold, iron-rich, and wonderfully efficient.",
         "Do avert your delicate eyes if you must; someone has to tidy up the fallen.",
         "Marginally chewier than innkeeper fare, though infinitely more poetic.",

@@ -555,21 +555,19 @@ function ns.ApplyAttitudeTone(line, attitude)
     elseif attitude == "UNDEAD" then
         local s = body
         local swaps = {
-            { "great", "tolerably grim" },
-            { "nice", "almost bearable" },
+            { "great", "passable" },
+            { "nice", "tolerable" },
             { "happy", "mildly amused" },
             { "warm", "faintly tepid" },
         }
         for _, pair in ipairs(swaps) do
             s = safeLowerSwap(s, pair[1], pair[2])
         end
-        s = s:gsub("(%f[%a])a almost bearable(%f[%A])", "%1an almost bearable%2")
-        s = s:gsub("(%f[%a])A almost bearable(%f[%A])", "%1An almost bearable%2")
         local low = s:lower()
-        if not (low:find("^how ") or low:find("^delightful") or low:find("^fascinating") or low:find("^truly") or low:find("^pardon")) then
+        if math.random() < 0.35 and not (low:find("^how ") or low:find("^marvelous") or low:find("^truly") or low:find("^pardon") or low:find("^splendid") or low:find("^well")) then
             s = prependVoiceOpener(s,
-                { "How charming—", "Delightfully grim: ", "Naturally, ", "Spare me the sentiment—", "How terribly earnest: " },
-                { "Indulge my morbid curiosity: ", "Tell me honestly, ", "Pray tell, " })
+                { "How charming—", "Naturally, ", "Spare me the sentiment—", "Well then: ", "How quaint—", "Curiously enough, ", "As expected, ", "Marvelous—", "Truly, ", "If you insist—", "Quietly noting: ", "How convenient—" },
+                { "Indulge my curiosity: ", "Tell me honestly, ", "Pray tell, ", "Out of sheer boredom, " })
         end
         return finish(s)
 
