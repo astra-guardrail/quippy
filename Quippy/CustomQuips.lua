@@ -37,6 +37,8 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "autorun",     label = "Autorun (20s+)" },
     { key = "follow",      label = "Following (/follow)" },
     { key = "honorkill",   label = "Honor Kills (/yell)" },
+    { key = "training",    label = "Class Training (new spells)" },
+    { key = "pettrain",    label = "Pet Training" },
 }
 
 local VALID_TRIGGER_KEYS = {}

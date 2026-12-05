@@ -110,6 +110,7 @@ function ns.NewDefaultSettings()
             follow = true,
             honorkill = true,
             honorkillguild = true,
+            training = true,
         },
         skillSteps = {
             gathering = 1,
@@ -2903,6 +2904,282 @@ function ns.GenerateSkillUpLine(skillName, skillRank)
     return line or string.format("Steadier hands and keener craft—practice always pays off. (%s %s)", ctx.tokens.skill, ctx.tokens.skillRank), "skillup"
 end
 
+-- =========================================================================
+-- CLASS & PET TRAINING QUIPS (Rich Shift-Click Spell Links + 10 Attitudes)
+-- =========================================================================
+
+local ICONIC_CLASS_SPELLS = {
+    WARRIOR = "Heroic Strike",
+    PALADIN = "Seal of Righteousness",
+    HUNTER  = "Arcane Shot",
+    ROGUE   = "Sinister Strike",
+    PRIEST  = "Power Word: Fortitude",
+    SHAMAN  = "Lightning Bolt",
+    MAGE    = "Fireball",
+    WARLOCK = "Shadow Bolt",
+    DRUID   = "Moonfire",
+}
+
+local ICONIC_PET_SPELLS = {
+    HUNTER  = "Growl",
+    WARLOCK = "Torment",
+}
+
+local function isValidSpellHyperlink(lk)
+    if type(lk) ~= "string" or lk == "" then return false end
+    if lk:find("^|c%x%x%x%x%x%x%x%x|Hspell:%d+[^|]*|h%[[^%]]+%]|h|r$") then return true end
+    if lk:find("^|cn[^|:]+:|Hspell:%d+[^|]*|h%[[^%]]+%]|h|r$") then return true end
+    if lk:find("^|Hspell:%d+[^|]*|h%[[^%]]+%]|h$") then return true end
+    return false
+end
+
+local function fetchBlizzardSpellLink(idOrName, rankText)
+    if not idOrName or idOrName == "" then return nil end
+    if C_Spell and C_Spell.GetSpellLink then
+        local ok, lk = pcall(C_Spell.GetSpellLink, idOrName)
+        if ok and isValidSpellHyperlink(lk) then return lk end
+    end
+    if GetSpellLink then
+        if rankText and rankText ~= "" and type(idOrName) == "string" then
+            local ok, lk = pcall(GetSpellLink, idOrName, rankText)
+            if ok and isValidSpellHyperlink(lk) then return lk end
+        end
+        local ok, lk = pcall(GetSpellLink, idOrName)
+        if ok and isValidSpellHyperlink(lk) then return lk end
+    end
+    return nil
+end
+
+local function findSpellIDInSpellbook(baseName, rankText, isPet)
+    if not baseName or baseName == "" then return nil end
+    local wantLow = baseName:lower()
+    local wantRankLow = (rankText and rankText ~= "") and rankText:lower() or nil
+    local fallbackID = nil
+
+    -- Modern C_SpellBook API (WoW Forever / 11.x+ compatible)
+    if C_SpellBook and C_SpellBook.GetSpellBookItemName and C_SpellBook.GetSpellBookItemInfo then
+        local bank = (isPet and Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet)
+            or (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player)
+            or (isPet and 1 or 0)
+        local maxSlots = 0
+        if isPet and C_SpellBook.HasPetSpells then
+            local ok, num = pcall(C_SpellBook.HasPetSpells)
+            if ok and type(num) == "number" then maxSlots = num end
+        elseif not isPet and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookSkillLineInfo then
+            local okN, numTabs = pcall(C_SpellBook.GetNumSpellBookSkillLines)
+            if okN and type(numTabs) == "number" then
+                for tab = 1, numTabs do
+                    local okT, info = pcall(C_SpellBook.GetSpellBookSkillLineInfo, tab)
+                    if okT and type(info) == "table" and info.itemIndexOffset and info.numSpellBookItems then
+                        local top = info.itemIndexOffset + info.numSpellBookItems
+                        if top > maxSlots then maxSlots = top end
+                    end
+                end
+            end
+        end
+        for slot = 1, maxSlots do
+            local okN, sName, sSub = pcall(C_SpellBook.GetSpellBookItemName, slot, bank)
+            if okN and type(sName) == "string" and sName:lower() == wantLow then
+                local okI, info = pcall(C_SpellBook.GetSpellBookItemInfo, slot, bank)
+                local sid = (okI and type(info) == "table") and (info.spellID or info.actionID) or nil
+                if sid and sid > 0 then
+                    if not wantRankLow or (type(sSub) == "string" and sSub:lower() == wantRankLow) then
+                        return sid
+                    end
+                    fallbackID = sid
+                end
+            end
+        end
+    end
+
+    -- Classic SpellBook API fallback
+    if GetSpellBookItemName and GetSpellBookItemInfo then
+        local bookType = isPet and (BOOKTYPE_PET or "pet") or (BOOKTYPE_SPELL or "spell")
+        local maxSlots = 0
+        if isPet and HasPetSpells then
+            local ok, num = pcall(HasPetSpells)
+            if ok and type(num) == "number" then maxSlots = num end
+        elseif not isPet and GetNumSpellTabs and GetSpellTabInfo then
+            local okN, numTabs = pcall(GetNumSpellTabs)
+            if okN and type(numTabs) == "number" then
+                for tab = 1, numTabs do
+                    local okT, _, _, offset, numSlots = pcall(GetSpellTabInfo, tab)
+                    if okT and offset and numSlots then
+                        local top = offset + numSlots
+                        if top > maxSlots then maxSlots = top end
+                    end
+                end
+            end
+        end
+        for slot = 1, maxSlots do
+            local okN, sName, sSub = pcall(GetSpellBookItemName, slot, bookType)
+            if okN and type(sName) == "string" and sName:lower() == wantLow then
+                local okI, stype, sid = pcall(GetSpellBookItemInfo, slot, bookType)
+                if okI and (stype == "SPELL" or stype == "PETACTION") and type(sid) == "number" and sid > 0 then
+                    if not wantRankLow or (type(sSub) == "string" and sSub:lower() == wantRankLow) then
+                        return sid
+                    end
+                    fallbackID = sid
+                end
+            end
+        end
+    end
+    return fallbackID
+end
+
+-- Returns a real Blizzard Shift-click spell link (|cff71d5ff|Hspell:...|h[Name]|h|r) when available,
+-- or safely falls back to "[Spell Name]" without ever fabricating an invalid hyperlink!
+function ns.ResolveSpellLink(spellID, spellName, isPet)
+    local cleanName = ns.SafeStr(spellName, ""):gsub("^%s*(.-)%s*$", "%1"):gsub("%.$", "")
+    local baseName, rankText = cleanName:match("^(.-)%s*%(([^%)]+)%)$")
+    baseName = (baseName and baseName ~= "") and baseName or cleanName
+
+    local sid = (type(spellID) == "number" and spellID > 0) and spellID or nil
+    if sid and baseName == "" then
+        if C_Spell and C_Spell.GetSpellInfo then
+            local ok, info = pcall(C_Spell.GetSpellInfo, sid)
+            if ok and type(info) == "table" and info.name then baseName = ns.SafeStr(info.name, "") end
+        elseif GetSpellInfo then
+            local ok, n = pcall(GetSpellInfo, sid)
+            if ok and n then baseName = ns.SafeStr(n, "") end
+        end
+    end
+    if sid and (not rankText or rankText == "") then
+        if C_Spell and C_Spell.GetSpellSubtext then
+            local ok, sub = pcall(C_Spell.GetSpellSubtext, sid)
+            if ok and type(sub) == "string" and sub ~= "" then rankText = sub end
+        elseif GetSpellSubtext then
+            local ok, sub = pcall(GetSpellSubtext, sid)
+            if ok and type(sub) == "string" and sub ~= "" then rankText = sub end
+        end
+    end
+
+    local link = nil
+    if sid then
+        link = fetchBlizzardSpellLink(sid)
+    end
+    if not link and baseName ~= "" then
+        local bookID = findSpellIDInSpellbook(baseName, rankText, isPet)
+        if bookID then
+            link = fetchBlizzardSpellLink(bookID)
+        end
+    end
+    if not link and baseName ~= "" then
+        link = fetchBlizzardSpellLink(baseName, rankText)
+    end
+
+    if link then
+        if rankText and rankText ~= "" and not link:lower():find(rankText:lower(), 1, true) then
+            return link .. " (" .. rankText .. ")"
+        end
+        return link
+    end
+
+    if cleanName ~= "" then
+        return "[" .. cleanName .. "]"
+    end
+    return "[New Ability]"
+end
+
+function ns.PickSampleTrainedSpell(isPet, classFile)
+    local cls = (classFile and classFile ~= "") and classFile:upper() or select(2, UnitClass("player")) or "WARRIOR"
+    -- Try picking a real known spell from the player's spellbook so /quip train renders a LIVE clickable link!
+    local candidates = {}
+    if GetSpellBookItemName and GetSpellBookItemInfo then
+        local bookType = isPet and (BOOKTYPE_PET or "pet") or (BOOKTYPE_SPELL or "spell")
+        local maxSlots = 0
+        if isPet and HasPetSpells then
+            local ok, num = pcall(HasPetSpells)
+            if ok and type(num) == "number" then maxSlots = num end
+        elseif not isPet and GetNumSpellTabs and GetSpellTabInfo then
+            local okN, numTabs = pcall(GetNumSpellTabs)
+            if okN and type(numTabs) == "number" then
+                for tab = 2, numTabs do -- skip tab 1 (General/racial/professions) when possible
+                    local okT, _, _, offset, numSlots = pcall(GetSpellTabInfo, tab)
+                    if okT and offset and numSlots then
+                        local top = offset + numSlots
+                        if top > maxSlots then maxSlots = top end
+                    end
+                end
+            end
+        end
+        for slot = 1, maxSlots do
+            local okI, stype, sid = pcall(GetSpellBookItemInfo, slot, bookType)
+            if okI and (stype == "SPELL" or stype == "PETACTION") and type(sid) == "number" and sid > 0 then
+                local okN, sName, sSub = pcall(GetSpellBookItemName, slot, bookType)
+                if okN and type(sName) == "string" and sName ~= "" then
+                    local disp = (type(sSub) == "string" and sSub ~= "") and (sName .. " (" .. sSub .. ")") or sName
+                    candidates[#candidates + 1] = { id = sid, name = disp }
+                end
+            end
+        end
+    end
+    if #candidates > 0 then
+        local pick = candidates[math.random(#candidates)]
+        return ns.ResolveSpellLink(pick.id, pick.name, isPet)
+    end
+    local fallback = isPet
+        and (ICONIC_PET_SPELLS[cls == "WARLOCK" and "WARLOCK" or "HUNTER"] or "Growl")
+        or (ICONIC_CLASS_SPELLS[cls] or "Heroic Strike")
+    return ns.ResolveSpellLink(nil, fallback, isPet)
+end
+
+function ns.GenerateClassTrainingLine(spellDisplay, classOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local cls = (classOverride and classOverride ~= "") and classOverride:upper() or (ctx.classFile or "WARRIOR")
+    local disp = (spellDisplay and spellDisplay ~= "") and spellDisplay or ns.PickSampleTrainedSpell(false, cls)
+
+    ctx.raw.trainedSpell = disp
+    ctx.tokens.trainedSpell = disp
+    ns.lastTrainingContext = { isPet = false, spell = disp, cls = cls }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("training", ctx)
+        if cLine then return cLine, "training" end
+    end
+
+    local byClass = ns.ClassTrainingQuips and (ns.ClassTrainingQuips[cls] or ns.ClassTrainingQuips.WARRIOR)
+    if byClass then
+        local pool = byClass[att] or byClass.NEUTRAL
+        local line = ns.PickTemplatedLine(pool, ctx)
+        if line then return line, "training" end
+    end
+    return "Fresh from the trainer with " .. disp .. " ready for the road ahead.", "training"
+end
+
+function ns.GeneratePetTrainingLine(spellDisplay, petNameOverride, classOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local cls = (classOverride and classOverride ~= "") and classOverride:upper() or (ctx.classFile or "HUNTER")
+    local petBucket = (cls == "WARLOCK") and "WARLOCK" or "HUNTER"
+    local disp = (spellDisplay and spellDisplay ~= "") and spellDisplay or ns.PickSampleTrainedSpell(true, petBucket)
+    local pName = (petNameOverride and petNameOverride ~= "") and petNameOverride
+        or ((UnitExists and UnitExists("pet")) and ns.SafeStr(UnitName("pet"), "") or "")
+
+    ctx.raw.trainedSpell = disp
+    ctx.tokens.trainedSpell = disp
+    ctx.raw.petName = pName
+    ctx.tokens.petName = pName
+    ns.lastTrainingContext = { isPet = true, spell = disp, petName = pName, cls = petBucket }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("pettrain", ctx)
+        if cLine then return cLine, "pettrain" end
+    end
+
+    local byPet = ns.PetTrainingQuips and (ns.PetTrainingQuips[petBucket] or ns.PetTrainingQuips.HUNTER)
+    if byPet then
+        local pool = byPet[att] or byPet.NEUTRAL
+        local line = ns.PickTemplatedLine(pool, ctx)
+        if line then return line, "pettrain" end
+    end
+    if pName ~= "" then
+        return pName .. " just picked up " .. disp .. "—look out, Azeroth!", "pettrain"
+    end
+    return "Fresh pet training locked in: " .. disp .. " is ready for the hunt!", "pettrain"
+end
+
 -- Count all loaded speech lines across every module
 function ns.CountTotalLines()
     local total = 0
@@ -2958,6 +3235,8 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.AutorunQuips)
     total = total + countTbl(ns.FollowQuips)
     total = total + countTbl(ns.HonorKillQuips)
+    total = total + countTbl(ns.ClassTrainingQuips)
+    total = total + countTbl(ns.PetTrainingQuips)
     total = total + #(ns.HonorKillGuildQuips or {})
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
@@ -3330,6 +3609,16 @@ SlashCmdList["QUIP"] = function(msg)
         local lvl = tonumber(arg)
         local line = ns.GenerateLevelUpLine(lvl)
         ns.SpeakLine(line, true, "levelup")
+    elseif cmd == "train" or cmd == "training" or cmd == "spell" then
+        local rawArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local disp = rawArg ~= "" and ns.ResolveSpellLink(nil, rawArg, false) or nil
+        local line = ns.GenerateClassTrainingLine(disp)
+        ns.SpeakLine(line, true, "training")
+    elseif cmd == "pettrain" or cmd == "pet" then
+        local rawArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local disp = rawArg ~= "" and ns.ResolveSpellLink(nil, rawArg, true) or nil
+        local line = ns.GeneratePetTrainingLine(disp)
+        ns.SpeakLine(line, true, "pettrain")
     elseif cmd == "hearth" or cmd == "hearthstone" or cmd == "hs" or cmd == "recall" then
         local line = ns.GenerateHearthstoneLine()
         ns.SpeakLine(line, true, "hearthstone")
@@ -3395,7 +3684,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|death [killer|fall|drown]|cannibalize|skill <name> <rank>|ding <lvl>")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|death [killer|fall|drown]|cannibalize|skill <name> <rank>|ding <lvl>|train [spell]|pettrain [spell]")
         ns.Print("  /quip attitude [auto|human|dwarf|nightelf|gnome|skyborne|orc|undead|tauren|troll|neutral] - Open Attitude pane or switch voice")
         ns.Print("  /quip feedback [note] - Save feedback in-game (empty opens feedback box)")
         ns.Print("  /quip share           - Copy an export code to share feedback at quippy.wildbrain.dev")

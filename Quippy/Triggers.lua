@@ -203,12 +203,16 @@ local TRIGGER_LABELS = {
     autorun     = "Long Trek",
     follow      = "Following",
     honorkill   = "Honorable Kill",
+    training    = "Class Training",
+    pettrain    = "Pet Training",
     cannibalize = "Cannibalize",
 }
 
 local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
     { key = "custom",      label = "Custom Quips" },
+    { key = "training",    label = "Class Training" },
+    { key = "pettrain",    label = "Pet Training" },
     { key = "honorkill",   label = "Honor Kill (/yell)" },
     { key = "travel",      label = "On the Road" },
     { key = "autorun",     label = "Autorun (20s+)" },
@@ -313,6 +317,12 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "honorkill" then
         local hc = isReroll and ns.lastHonorKillContext or nil
         return ns.GenerateHonorKillLine(hc and hc.victim or nil, hc and hc.rank or nil)
+    elseif mode == "training" then
+        local tc = (isReroll and ns.lastTrainingContext and not ns.lastTrainingContext.isPet) and ns.lastTrainingContext or nil
+        return ns.GenerateClassTrainingLine(tc and tc.spell or nil, tc and tc.cls or nil)
+    elseif mode == "pettrain" then
+        local tc = (isReroll and ns.lastTrainingContext and ns.lastTrainingContext.isPet) and ns.lastTrainingContext or nil
+        return ns.GeneratePetTrainingLine(tc and tc.spell or nil, tc and tc.petName or nil, tc and tc.cls or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -342,8 +352,11 @@ local function sanitizeChatLine(line)
     s = s:gsub("|c%x%x%x%x%x%x%x%x|Hitem:[^|]+|h%[[^%]]+%]|h|r", stash)
     s = s:gsub("|cn[^|:]+:|Hitem:[^|]+|h%[[^%]]+%]|h|r", stash)
     s = s:gsub("|c%x%x%x%x%x%x%x%x|Hquest:[^|]+|h%[[^%]]+%]|h|r", stash)
+    s = s:gsub("|c%x%x%x%x%x%x%x%x|Hspell:[^|]+|h%[[^%]]+%]|h|r", stash)
+    s = s:gsub("|cn[^|:]+:|Hspell:[^|]+|h%[[^%]]+%]|h|r", stash)
     s = s:gsub("|Hitem:[^|]+|h%[[^%]]+%]|h", stash)
     s = s:gsub("|Hquest:[^|]+|h%[[^%]]+%]|h", stash)
+    s = s:gsub("|Hspell:[^|]+|h%[[^%]]+%]|h", stash)
     -- Strip any remaining unmatched/stray pipes so WoW never rejects the message
     s = s:gsub("|", " ")
     local restored = s:gsub("\1QPLK(%d+)\2", function(idx)
@@ -2260,19 +2273,203 @@ ns.RegisterEvent("HEARTHSTONE_BOUND", function()
     onInnBoundTriggered(ns.SafeStr(GetBindLocation and GetBindLocation(), ""))
 end)
 
--- Catch Classic/Forever system messages for both Auction Created and New Inn Home!
-ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
-    if ns.IsSecret(msg) or type(msg) ~= "string" then return end
-    local low = msg:lower()
-    if low == "auction created." or low:find("auction created", 1, true) then
-        onAuctionCreatedTriggered()
-        return
+-- =========================================================================
+-- CLASS & PET TRAINING DETECTOR (Rich Shift-Click Links + Burst Coalescing)
+-- =========================================================================
+do
+    local T = {
+        trainerOpen = false,
+        trainerIsTradeskill = false,
+        trainerIsPet = false,
+        trainerClosedAt = 0,
+        pendingBatch = nil,
+        pendingTimer = nil,
+        lastFiredAt = 0,
+        lastSeenKey = "",
+        lastSeenAt = 0,
+    }
+
+    local function detectTrainerType()
+        T.trainerIsTradeskill = (IsTradeskillTrainer and IsTradeskillTrainer()) and true or false
+        T.trainerIsPet = false
+        local npcName = ns.SafeStr(UnitName and UnitName("npc"), ""):lower()
+        local greet = ns.SafeStr(GetTrainerGreetingText and GetTrainerGreetingText(), ""):lower()
+        if npcName:find("pet trainer", 1, true) or npcName:find("demon trainer", 1, true)
+            or greet:find("train your pet", 1, true) or greet:find("your companion", 1, true) then
+            T.trainerIsPet = true
+        end
+        if not T.trainerIsPet and GetTrainerServiceSkillLine and GetNumTrainerServices then
+            local okN, n = pcall(GetNumTrainerServices)
+            if okN and type(n) == "number" and n > 0 then
+                for i = 1, math.min(n, 6) do
+                    local okS, skillLine = pcall(GetTrainerServiceSkillLine, i)
+                    if okS and type(skillLine) == "string" then
+                        local sl = skillLine:lower()
+                        if sl:find("pet", 1, true) or sl:find("beast training", 1, true) or sl:find("demon", 1, true) then
+                            T.trainerIsPet = true
+                            break
+                        end
+                    end
+                end
+            end
+        end
     end
-    local newHome = msg:match("^(.+) is now your home%.?$")
-    if newHome and newHome ~= "" then
-        onInnBoundTriggered(newHome)
+
+    ns.RegisterEvent("TRAINER_SHOW", function()
+        T.trainerOpen = true
+        detectTrainerType()
+    end)
+
+    ns.RegisterEvent("TRAINER_CLOSED", function()
+        T.trainerOpen = false
+        T.trainerClosedAt = GetTime and GetTime() or time()
+    end)
+
+    local function isWithinTrainerWindow()
+        if T.trainerOpen then return true end
+        local now = GetTime and GetTime() or time()
+        return (now - T.trainerClosedAt) <= 1.5
     end
-end)
+
+    local function flushPendingTraining()
+        T.pendingTimer = nil
+        local batch = T.pendingBatch
+        T.pendingBatch = nil
+        if not batch then return end
+
+        local db = ns.EnsureDB()
+        if not db.settings.enabled or not isTriggerEnabled("training") then return end
+        if InCombatLockdown() then return end
+
+        local now = time()
+        if (now - T.lastFiredAt) < 8 then return end
+        T.lastFiredAt = now
+
+        local disp = ns.ResolveSpellLink(batch.spellID, batch.spellName, batch.isPet)
+        local suffix = (batch.count > 1) and string.format(" (+%d more trained)", batch.count - 1) or ""
+        if batch.isPet then
+            local line = ns.GeneratePetTrainingLine(disp)
+            ns.SpeakLine(line, false, "pettrain", "Pet trained: " .. batch.spellName .. suffix)
+        else
+            local line = ns.GenerateClassTrainingLine(disp)
+            ns.SpeakLine(line, false, "training", "Class trained: " .. batch.spellName .. suffix)
+        end
+    end
+
+    local function queueTrainingEvent(isPet, spellID, rawSpellName)
+        local db = ns.EnsureDB()
+        if not db.settings.enabled or not isTriggerEnabled("training") then return end
+        if not ns.isReadyForLiveEvents then return end
+
+        local cleanName = ns.SafeStr(rawSpellName, ""):gsub("^%s*(.-)%s*$", "%1"):gsub("%.$", "")
+        if cleanName == "" and type(spellID) == "number" and spellID > 0 then
+            if C_Spell and C_Spell.GetSpellInfo then
+                local ok, info = pcall(C_Spell.GetSpellInfo, spellID)
+                if ok and type(info) == "table" and info.name then cleanName = ns.SafeStr(info.name, "") end
+            elseif GetSpellInfo then
+                local ok, n = pcall(GetSpellInfo, spellID)
+                if ok and n then cleanName = ns.SafeStr(n, "") end
+            end
+            local sub = nil
+            if C_Spell and C_Spell.GetSpellSubtext then
+                local ok, s = pcall(C_Spell.GetSpellSubtext, spellID)
+                if ok and type(s) == "string" and s ~= "" then sub = s end
+            elseif GetSpellSubtext then
+                local ok, s = pcall(GetSpellSubtext, spellID)
+                if ok and type(s) == "string" and s ~= "" then sub = s end
+            end
+            if cleanName ~= "" and sub and sub ~= "" then
+                cleanName = cleanName .. " (" .. sub .. ")"
+            end
+        end
+        if cleanName == "" then return end
+
+        local baseKey = cleanName:gsub("%s*%([^%)]+%)$", ""):lower()
+        local nowT = GetTime and GetTime() or time()
+        local isDup = (baseKey == T.lastSeenKey) and ((nowT - T.lastSeenAt) < 2.0)
+        T.lastSeenKey = baseKey
+        T.lastSeenAt = nowT
+
+        if not T.pendingBatch then
+            T.pendingBatch = {
+                isPet = isPet and true or false,
+                spellID = (type(spellID) == "number" and spellID > 0) and spellID or nil,
+                spellName = cleanName,
+                count = 1,
+            }
+        else
+            if isDup then
+                if (not T.pendingBatch.spellID) and type(spellID) == "number" and spellID > 0 then
+                    T.pendingBatch.spellID = spellID
+                end
+                if isPet then T.pendingBatch.isPet = true end
+            else
+                T.pendingBatch.isPet = isPet and true or false
+                T.pendingBatch.spellID = (type(spellID) == "number" and spellID > 0) and spellID or nil
+                T.pendingBatch.spellName = cleanName
+                T.pendingBatch.count = T.pendingBatch.count + 1
+            end
+        end
+
+        if T.pendingTimer and T.pendingTimer.Cancel then
+            T.pendingTimer:Cancel()
+        end
+        if C_Timer and C_Timer.NewTimer then
+            T.pendingTimer = C_Timer.NewTimer(0.65, flushPendingTraining)
+        elseif C_Timer and C_Timer.After then
+            T.pendingTimer = true
+            C_Timer.After(0.65, flushPendingTraining)
+        else
+            flushPendingTraining()
+        end
+    end
+
+    local function onLearnedSpellEvent(_, spellID)
+        if type(spellID) ~= "number" or spellID <= 0 then return end
+        if isWithinTrainerWindow() and T.trainerIsTradeskill and not T.trainerIsPet then return end
+        local isPet = isWithinTrainerWindow() and T.trainerIsPet
+        queueTrainingEvent(isPet, spellID, "")
+    end
+
+    ns.RegisterEvent("LEARNED_SPELL_IN_TAB", onLearnedSpellEvent)
+    ns.RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE", onLearnedSpellEvent)
+
+    -- Catch Classic/Forever system messages for Auction Created, New Inn Home, and Class/Pet Training!
+    ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
+        if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+        local low = msg:lower()
+        if low == "auction created." or low:find("auction created", 1, true) then
+            onAuctionCreatedTriggered()
+            return
+        end
+        local newHome = msg:match("^(.+) is now your home%.?$")
+        if newHome and newHome ~= "" then
+            onInnBoundTriggered(newHome)
+            return
+        end
+        -- Ignore crafting recipes and unlearning spells
+        if low:find("how to create a new item", 1, true) or low:find("unlearned", 1, true) then
+            return
+        end
+        -- Pet training ("Your pet has learned a new spell/ability: Growl (Rank 3).")
+        local petLearned = msg:match("^Your pet has learned a new spell:%s*(.-)%.?$")
+            or msg:match("^Your pet has learned a new ability:%s*(.-)%.?$")
+        if petLearned and petLearned ~= "" then
+            queueTrainingEvent(true, nil, petLearned)
+            return
+        end
+        -- Class training ("You have learned a new spell/ability/passive effect: Heroic Strike (Rank 4).")
+        local clsLearned = msg:match("^You have learned a new spell:%s*(.-)%.?$")
+            or msg:match("^You have learned a new ability:%s*(.-)%.?$")
+            or msg:match("^You have learned a new passive effect:%s*(.-)%.?$")
+        if clsLearned and clsLearned ~= "" then
+            if isWithinTrainerWindow() and T.trainerIsTradeskill and not T.trainerIsPet then
+                return
+            end
+            queueTrainingEvent(isWithinTrainerWindow() and T.trainerIsPet, nil, clsLearned)
+        end
+    end)
+end
 
 -- =========================================================================
 -- PARTY HEAL & STRANGER DRIVE-BY BUFF DETECTORS (100% Taint & Secret Safe)
@@ -3523,6 +3720,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "follow",      label = "Following (/follow)",        col = 1, row = 10 },
         { key = "honorkill",      label = "Honor Kills (/yell)",        col = 0, row = 11 },
         { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]",col = 1, row = 11 },
+        { key = "training",       label = "Class & Pet Training",       col = 0, row = 12 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -3535,7 +3733,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 236, y - td.row * 24)
     end
-    y = y - 298
+    y = y - 322
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -3634,7 +3832,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 858)
+    f:SetSize(500, 882)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -4383,6 +4581,7 @@ ns.RegisterEvent("PLAYER_LOGIN", function()
     end
 
     C_Timer.After(2.0, function()
+        ns.isReadyForLiveEvents = true
         ns.Print(string.format("Loaded |cffffffffv%s|r with |cffffffff%d|r quips! Type |cffffffff/quip|r for a context-aware quip or |cffffffff/quippy|r for options.", myVer, ns.CountTotalLines()))
         if db.latestKnownVersion and isVersionNewer(db.latestKnownVersion, myVer) then
             notifyNewerVersionAvailable(db.latestKnownVersion)

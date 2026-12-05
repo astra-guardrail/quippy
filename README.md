@@ -2,7 +2,7 @@
 
 **Quippy** is a **Role-Playing Assistant** for *World of Warcraft: Forever* designed to bring your character's personality to life in every moment across Azeroth.
 
-We've packed **19,000+ starter quips** across **9 playable Race Attitudes** to get you rolling right out of the box — **but the real magic is making Quippy your own.** Every single in-world trigger can speak **your own custom role-play lines**, tailored to your character's backstory, catchphrases, and live moments in the world!
+We've packed **20,000+ starter quips** across **9 playable Race Attitudes** to get you rolling right out of the box — **but the real magic is making Quippy your own.** Every single in-world trigger can speak **your own custom role-play lines**, tailored to your character's backstory, catchphrases, and live moments in the world!
 
 ---
 
@@ -24,12 +24,12 @@ Every trigger below works out of the box *and* can be customized with your own R
 - **Social & Party Play:** Seamless auto-speak banter in `/party` when grouped (toggleable anytime), grateful replies to party healers and passing strangers who buff you, playful lines when you `/follow` a companion, and matching RP dialogue for `/dance`, `/flirt`, `/toast`, `/wave`, and 100+ emotes.
 - **Camp, Food & Downtime:** Warm fireside stories when you sit or lie down by a campfire, cozy sleeping-bag lines (solo or with a partner), Well-Fed feast appreciation, and phase-aware eating & drinking breaks.
 - **Exploration & Travel:** Reflections on long treks on foot or horseback, scenic flight-path departures and landings, dock/zeppelin/tram banter, binding your hearthstone to a new inn, and heartfelt recalls home.
-- **Quests, Trade & Mastery:** Clickable quest progress and turn-in announcements, milestone celebrations for level-ups and professions, rueful remarks when an herb or vein is above your skill, and lively Auction House listing calls.
+- **Quests, Trade & Mastery:** Clickable quest progress and turn-in announcements, class & pet training callouts with clickable spell links, milestone celebrations for level-ups and professions, rueful remarks when an herb or vein is above your skill, and lively Auction House listing calls.
 - **Combat, Drama & Honor:** Circumstance-aware last words upon death, sheep-warning Polymorph callouts, Forsaken Cannibalize banter, and Honorable Kill battle-yells (plus optional guild victory announcements!).
 
 ---
 
-## 19,000+ Starter Quips & 9 Race Attitudes (`/quip attitude`)
+## 20,000+ Starter Quips & 9 Race Attitudes (`/quip attitude`)
 
 - **Your Race, Any Voice:** Pick from 9 playable Race Attitudes (*Human, Dwarf, Night Elf, Gnome, Skyborne, Orc, Undead, Tauren, Troll*) plus *Neutral* — independent of your character's race. Play a haughty Undead with a Skyborne voice, a scholarly Orc, or a jovial Night Elf.
 - **Pure Azerothian Role-Play:** Every starter line is written completely in character to spark immersion from minute one while you build out your own custom voice.
