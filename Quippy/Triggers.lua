@@ -205,12 +205,14 @@ local TRIGGER_LABELS = {
     honorkill   = "Honorable Kill",
     training    = "Class Training",
     pettrain    = "Pet Training",
+    bosskill    = "Boss Kill!",
     cannibalize = "Cannibalize",
 }
 
 local SELECTABLE_TYPES = {
     { key = "arbitrary",   label = "Random (Any)" },
     { key = "custom",      label = "Custom Quips" },
+    { key = "bosskill",    label = "Boss Kill!" },
     { key = "training",    label = "Class Training" },
     { key = "pettrain",    label = "Pet Training" },
     { key = "honorkill",   label = "Honor Kill (/yell)" },
@@ -323,6 +325,9 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "pettrain" then
         local tc = (isReroll and ns.lastTrainingContext and ns.lastTrainingContext.isPet) and ns.lastTrainingContext or nil
         return ns.GeneratePetTrainingLine(tc and tc.spell or nil, tc and tc.petName or nil, tc and tc.cls or nil)
+    elseif mode == "bosskill" then
+        local bc = isReroll and ns.lastBossKillContext or nil
+        return ns.GenerateBossKillLine(bc and bc.boss or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -2472,6 +2477,111 @@ do
 end
 
 -- =========================================================================
+-- BOSS KILL DETECTOR (Taint-Safe: BOSS_KILL + ENCOUNTER_END + Skull Fallback)
+-- =========================================================================
+do
+    local B = {
+        trackedName = nil,
+        trackedSeenAt = 0,
+        lastFiredName = "",
+        lastFiredAt = 0,
+        pendingBoss = nil,
+    }
+
+    local function fireBossKill(bossName, sourceLabel)
+        local clean = ns.SafeStr(bossName, ""):gsub("^%s*(.-)%s*$", "%1")
+        if clean == "" then return end
+
+        local db = ns.EnsureDB()
+        if not db.settings.enabled or not isTriggerEnabled("bosskill") then return end
+
+        local now = time()
+        if clean:lower() == B.lastFiredName and (now - B.lastFiredAt) < 15 then
+            return
+        end
+        if (now - B.lastFiredAt) < 10 then
+            return
+        end
+
+        if InCombatLockdown() then
+            B.pendingBoss = { name = clean, source = sourceLabel or "Boss defeated" }
+            return
+        end
+
+        B.lastFiredName = clean:lower()
+        B.lastFiredAt = now
+        B.pendingBoss = nil
+        B.trackedName = nil
+
+        local line = ns.GenerateBossKillLine(clean)
+        ns.SpeakLine(line, false, "bosskill", (sourceLabel or "Boss defeated") .. ": " .. clean)
+    end
+
+    local function inspectUnitForBoss(unit)
+        if not UnitExists or not UnitExists(unit) then return end
+        if UnitIsPlayer and UnitIsPlayer(unit) then return end
+        if UnitIsFriend and UnitIsFriend("player", unit) then return end
+
+        local cls = UnitClassification and ns.SafeStr(UnitClassification(unit), "") or ""
+        local lvl = UnitLevel and ns.SafeNum(UnitLevel(unit), 0) or 0
+        local isBossUnit = (cls == "worldboss") or (lvl == -1)
+        if not isBossUnit then return end
+
+        local uName = UnitName and ns.SafeStr(UnitName(unit), "") or ""
+        if uName == "" then return end
+
+        if UnitIsDead and UnitIsDead(unit) then
+            if B.trackedName and B.trackedName:lower() == uName:lower() then
+                fireBossKill(uName, "Defeated boss")
+            end
+        elseif UnitAffectingCombat and UnitAffectingCombat(unit) then
+            B.trackedName = uName
+            B.trackedSeenAt = GetTime and GetTime() or time()
+        end
+    end
+
+    ns.RegisterEvent("BOSS_KILL", function(_, _, encounterName)
+        fireBossKill(encounterName, "Boss defeated")
+    end)
+
+    ns.RegisterEvent("ENCOUNTER_END", function(_, _, encounterName, _, _, success)
+        if success == 1 or success == true then
+            fireBossKill(encounterName, "Encounter cleared")
+        end
+    end)
+
+    ns.RegisterEvent("PLAYER_TARGET_CHANGED", function()
+        inspectUnitForBoss("target")
+    end)
+
+    ns.RegisterEvent("UNIT_HEALTH", function(_, unit)
+        if unit == "target" or unit == "boss1" or unit == "boss2" or unit == "boss3" or unit == "boss4" then
+            inspectUnitForBoss(unit)
+        end
+    end)
+
+    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+        if B.pendingBoss then
+            local pb = B.pendingBoss
+            B.pendingBoss = nil
+            C_Timer.After(0.4, function()
+                if not InCombatLockdown() then
+                    fireBossKill(pb.name, pb.source)
+                end
+            end)
+            return
+        end
+        if B.trackedName and UnitExists and UnitExists("target") then
+            inspectUnitForBoss("target")
+        end
+        local nowT = GetTime and GetTime() or time()
+        if B.trackedName and (nowT - B.trackedSeenAt) > 120 then
+            B.trackedName = nil
+        end
+    end)
+end
+
+-- =========================================================================
 -- PARTY HEAL & STRANGER DRIVE-BY BUFF DETECTORS (100% Taint & Secret Safe)
 -- =========================================================================
 
@@ -3721,6 +3831,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "honorkill",      label = "Honor Kills (/yell)",        col = 0, row = 11 },
         { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]",col = 1, row = 11 },
         { key = "training",       label = "Class & Pet Training",       col = 0, row = 12 },
+        { key = "bosskill",       label = "Boss Kills (Dungeon / Raid)",col = 1, row = 12 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,

@@ -39,6 +39,7 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "honorkill",   label = "Honor Kills (/yell)" },
     { key = "training",    label = "Class Training (new spells)" },
     { key = "pettrain",    label = "Pet Training" },
+    { key = "bosskill",    label = "Boss Kills" },
 }
 
 local VALID_TRIGGER_KEYS = {}

@@ -111,6 +111,7 @@ function ns.NewDefaultSettings()
             honorkill = true,
             honorkillguild = true,
             training = true,
+            bosskill = true,
         },
         skillSteps = {
             gathering = 1,
@@ -214,7 +215,7 @@ function ns.GetAddonVersion()
         local ok, res = pcall(GetAddOnMetadata, "Quippy", "Version")
         if ok and res and res ~= "" then v = res end
     end
-    return ns.SafeStr(v, "1.5.0")
+    return ns.SafeStr(v, "1.6.0")
 end
 
 local B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -3180,6 +3181,38 @@ function ns.GeneratePetTrainingLine(spellDisplay, petNameOverride, classOverride
     return "Fresh pet training locked in: " .. disp .. " is ready for the hunt!", "pettrain"
 end
 
+-- =========================================================================
+-- BOSS KILL QUIPS (Dungeon, Raid & World Bosses across all 10 Attitudes)
+-- =========================================================================
+
+local SAMPLE_BOSS_NAMES = {
+    "Edwin VanCleef", "Baron Rivendare", "General Drakkisath",
+    "Onyxia", "Ragnaros", "Nefarian", "Hogger", "Princess Theradras",
+}
+
+function ns.GenerateBossKillLine(bossNameOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local boss = ns.SafeStr(bossNameOverride, ""):gsub("^%s*(.-)%s*$", "%1")
+    if boss == "" then
+        boss = SAMPLE_BOSS_NAMES[math.random(#SAMPLE_BOSS_NAMES)]
+    end
+
+    ctx.raw.bossName = boss
+    ctx.tokens.bossName = boss
+    ns.lastBossKillContext = { boss = boss }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("bosskill", ctx)
+        if cLine then return cLine, "bosskill" end
+    end
+
+    local pool = ns.BossKillQuips and (ns.BossKillQuips[att] or ns.BossKillQuips.NEUTRAL)
+    local line = ns.PickTemplatedLine(pool, ctx)
+    if line then return line, "bosskill" end
+    return boss .. " has fallen—time to catch our breath and divide the spoils!", "bosskill"
+end
+
 -- Count all loaded speech lines across every module
 function ns.CountTotalLines()
     local total = 0
@@ -3237,6 +3270,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.HonorKillQuips)
     total = total + countTbl(ns.ClassTrainingQuips)
     total = total + countTbl(ns.PetTrainingQuips)
+    total = total + countTbl(ns.BossKillQuips)
     total = total + #(ns.HonorKillGuildQuips or {})
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
@@ -3619,6 +3653,10 @@ SlashCmdList["QUIP"] = function(msg)
         local disp = rawArg ~= "" and ns.ResolveSpellLink(nil, rawArg, true) or nil
         local line = ns.GeneratePetTrainingLine(disp)
         ns.SpeakLine(line, true, "pettrain")
+    elseif cmd == "boss" or cmd == "bosskill" then
+        local rawArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local line = ns.GenerateBossKillLine(rawArg)
+        ns.SpeakLine(line, true, "bosskill")
     elseif cmd == "hearth" or cmd == "hearthstone" or cmd == "hs" or cmd == "recall" then
         local line = ns.GenerateHearthstoneLine()
         ns.SpeakLine(line, true, "hearthstone")
@@ -3684,7 +3722,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|death [killer|fall|drown]|cannibalize|skill <name> <rank>|ding <lvl>|train [spell]|pettrain [spell]")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|death [killer|fall|drown]|cannibalize|skill <name> <rank>|ding <lvl>|train [spell]|pettrain [spell]|boss [name]")
         ns.Print("  /quip attitude [auto|human|dwarf|nightelf|gnome|skyborne|orc|undead|tauren|troll|neutral] - Open Attitude pane or switch voice")
         ns.Print("  /quip feedback [note] - Save feedback in-game (empty opens feedback box)")
         ns.Print("  /quip share           - Copy an export code to share feedback at quippy.wildbrain.dev")

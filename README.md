@@ -25,7 +25,7 @@ Every trigger below works out of the box *and* can be customized with your own R
 - **Camp, Food & Downtime:** Warm fireside stories when you sit or lie down by a campfire, cozy sleeping-bag lines (solo or with a partner), Well-Fed feast appreciation, and phase-aware eating & drinking breaks.
 - **Exploration & Travel:** Reflections on long treks on foot or horseback, scenic flight-path departures and landings, dock/zeppelin/tram banter, binding your hearthstone to a new inn, and heartfelt recalls home.
 - **Quests, Trade & Mastery:** Clickable quest progress and turn-in announcements, class & pet training callouts with clickable spell links, milestone celebrations for level-ups and professions, rueful remarks when an herb or vein is above your skill, and lively Auction House listing calls.
-- **Combat, Drama & Honor:** Circumstance-aware last words upon death, sheep-warning Polymorph callouts, Forsaken Cannibalize banter, and Honorable Kill battle-yells (plus optional guild victory announcements!).
+- **Combat, Drama & Honor:** Epic Boss Kill celebrations for dungeons, raids, and world bosses, circumstance-aware last words upon death, sheep-warning Polymorph callouts, Forsaken Cannibalize banter, and Honorable Kill battle-yells (plus optional guild victory announcements!).
 
 ---
 
