@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Quippy
-## Notes: 13,000+ in-character RP quips for WoW Forever — 9 playable race Attitudes, party banter, upon-death lines, social emotes, quest progress & turn-ins, route-aware flights, docks/zeps/trams, sleeping bags, AH, inns & Customize Quips!
+## Notes: A Role-Playing Assistant for WoW Forever with 15,000+ in-character RP quips — 9 playable race Attitudes, auto-speak party banter & heals, passing buffs, 1,060+ death lines, 800 autorun lines, 627+ social emotes, quest progress & turn-ins, flights, docks, sleeping bags, AH, inns & Customize Quips!
 ## Author: Quippy
 ## Version: 1.5.0
 ## X-Curse-Project-ID: 1850843

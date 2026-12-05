@@ -1,8 +1,8 @@
 ![Quippy Hero Banner](assets/quippy_hero_banner.jpg)
 
-# Quippy — In-Character RP Companion for World of Warcraft: Forever
+# Quippy — Role-Playing Assistant for World of Warcraft: Forever
 
-**Quippy** brings Azeroth to life with **14,200+ deeply in-character roleplay & career-data quips** tailored specifically for **World of Warcraft: Forever** (`Interface: 16001`) — packed into a lightweight **<0.6 MB** addon. Every line speaks like a true inhabitant of Azeroth, tucking skill ranks, levels, and career counters neatly into parentheses like `(Herbalism 70)`, `(Level 40)`, or `(25 humanoids devoured)` so your immersion never breaks.
+**Quippy** is a **Role-Playing Assistant** for **World of Warcraft: Forever** (`Interface: 16001`) that brings Azeroth to life with **15,000+ deeply in-character roleplay & career-data quips** packed into a lightweight **~0.6 MB** addon. Every line speaks like a true inhabitant of Azeroth, tucking skill ranks, levels, and career counters neatly into parentheses like `(Herbalism 70)`, `(Level 40)`, or `(25 humanoids devoured)` so your immersion never breaks.
 
 ![One-Click Taint-Free Roleplay Toast](assets/quippy_toast_showcase.jpg)
 
@@ -24,7 +24,8 @@ Give every character on your account their own distinct voice via **`/quippy` �
 - **627+ Social Emote Quips (Solo & Target-Aware):** Reacts to **100+ common WoW slash commands** (`/flirt`, `/dance`, `/sleep`, `/silly`, `/wave`, `/bye`, `/cheer`, `/laugh`, `/thank`, `/bow`, `/salute`, `/hug`, `/kiss`, `/wink`, `/cry`, `/flex`, `/taunt`, `/chicken`, `/poke`, `/bonk`, `/sorry`, `/pray`, `/smile`, `/ponder`, `/toast`, `/point`, `/train`, `/no`, `/gasp`, etc.) — speaking differently when you have someone targeted (`{emoteTarget}`) vs. solo!
 - **Quest Progress & Ready-to-Turn-In Quips:** Mob-aware slaying & item-aware collection quips (naturally mixing pure RP lines with progress-to-date like `4/8` or remaining count, queued post-combat so fights stay uncluttered) PLUS **Quest Ready to Turn In** celebrations naming both `{questTitle}` and the turn-in destination `{questTurnIn}`!
 - **Can't Gather Yet (`125+ lines`):** Profession- and node-aware (`{reqSkill}`, `{reqRank}`, `{gatherTarget}`) quips when trying to mine an ore vein, pick an herb, skin a beast, or pick a lock above your current rank.
-- **Time-of-Day & Zone Atmosphere Chill Quips:** Weaves accurate server time-of-day (`Dawn`, `Dusk`, `Night`) and true zone biome atmosphere (`Snow`, `Desert`, `Swamp`, `Jungle`, `Coast`, `Forest`) into chill moments — Campfires, Sleeping Bags, Boat/Zeppelin Waiting, Long Rides, and Mid-Flight!
+- **800 Long Autorun (`>20s`) Trek Quips:** 40 on-foot + 40 mounted lines for every playable Race Attitude + Neutral, firing via a zero-polling 20-second continuous travel timer (`3-minute` cooldown).
+- **Time-of-Day & Zone Atmosphere Chill Quips:** Weaves accurate server time-of-day (`Dawn`, `Dusk`, `Night`) and true zone biome atmosphere (`Snow`, `Desert`, `Swamp`, `Jungle`, `Coast`, `Forest`) into chill moments — Campfires, Sleeping Bags, Boat/Zeppelin Waiting, Long Rides, and Flights!
 
 ## Travel, Inns & Campfire Realism
 
