@@ -573,7 +573,7 @@ function ns.BuildSpeechContext()
         flightMount = fMount,
         transportHub = transportHub ~= "" and transportHub or (subzone ~= "" and subzone or zone),
         sleepPartner = sleepPartner,
-        auctionItem = auctionItem,
+        auctionItem = (auctionItem ~= "" and ns.LookupItemLink) and ns.LookupItemLink(auctionItem) or auctionItem,
         auctionPrice = auctionPrice,
         prevHome = prevHome,
         healerName = (ns.lastPartyHeal and ns.lastPartyHeal.healer) or "",
@@ -637,17 +637,17 @@ function ns.BuildSpeechContext()
         drinks = ns.FormatNumber(raw.drinks),
         potions = ns.FormatNumber(raw.potions),
         bandages = ns.FormatNumber(raw.bandages),
-        lastFood = raw.lastFood,
-        lastDrink = raw.lastDrink,
-        consumedFood = raw.consumedFood,
-        consumedDrink = raw.consumedDrink,
-        consumedItem = raw.consumedItem,
+        lastFood = (raw.lastFood ~= "" and ns.LookupItemLink) and ns.LookupItemLink(raw.lastFood) or raw.lastFood,
+        lastDrink = (raw.lastDrink ~= "" and ns.LookupItemLink) and ns.LookupItemLink(raw.lastDrink) or raw.lastDrink,
+        consumedFood = (raw.consumedFood ~= "" and ns.LookupItemLink) and ns.LookupItemLink(raw.consumedFood) or raw.consumedFood,
+        consumedDrink = (raw.consumedDrink ~= "" and ns.LookupItemLink) and ns.LookupItemLink(raw.consumedDrink) or raw.consumedDrink,
+        consumedItem = (raw.consumedItem ~= "" and ns.LookupItemLink) and ns.LookupItemLink(raw.consumedItem) or raw.consumedItem,
         fish = ns.FormatNumber(raw.fish),
         herbs = ns.FormatNumber(raw.herbs),
         ores = ns.FormatNumber(raw.ores),
         skins = ns.FormatNumber(raw.skins),
         crafted = ns.FormatNumber(raw.crafted),
-        lastCrafted = raw.lastCrafted ~= "" and raw.lastCrafted or "my latest handiwork",
+        lastCrafted = raw.lastCrafted ~= "" and ((ns.LookupItemLink and ns.LookupItemLink(raw.lastCrafted)) or raw.lastCrafted) or "my latest handiwork",
         skillUps = ns.FormatNumber(raw.skillUps),
         skill = raw.skill ~= "" and raw.skill or "my craft",
         skillRank = tostring(raw.skillRank or 0),
@@ -655,7 +655,7 @@ function ns.BuildSpeechContext()
         nearbyMob = raw.nearbyMob,
         partyMember = raw.partyMember,
         attire = attire,
-        pickedHerb = raw.pickedHerb,
+        pickedHerb = (raw.pickedHerb ~= "" and ns.LookupItemLink) and ns.LookupItemLink(raw.pickedHerb) or raw.pickedHerb,
         herbCraft = raw.herbCraft,
         looted = ns.FormatNumber(raw.looted),
         grays = ns.FormatNumber(raw.grays),
@@ -827,11 +827,111 @@ end)
 
 -- 5. (Combat log events intentionally omitted on WoW Forever 16001 to stay 100% taint-free)
 
+-- =========================================================================
+-- CLICKABLE ITEM & QUEST HYPERLINK CACHE (Questie / Shift-Click Style!)
+-- =========================================================================
+ns.itemLinkCache = ns.itemLinkCache or {}
+
+function ns.CacheItemLink(itemName, link)
+    if not itemName or type(itemName) ~= "string" or itemName == "" then return end
+    if not link or ns.IsSecret(link) or type(link) ~= "string" then return end
+    if link:find("|Hitem:", 1, true) and link:find("|h[", 1, true) then
+        ns.itemLinkCache[itemName:lower()] = link
+    end
+end
+
+local function scanBagsForItemLink(targetLow)
+    if not C_Container or not C_Container.GetContainerNumSlots or not C_Container.GetContainerItemInfo then
+        return nil
+    end
+    for bag = 0, 4 do
+        local numSlots = ns.SafeNum(C_Container.GetContainerNumSlots(bag), 0)
+        for slot = 1, numSlots do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and not ns.IsSecret(info) then
+                local link = ns.SafeStr(info.hyperlink, "")
+                if link ~= "" and link:find("|Hitem:", 1, true) then
+                    local nm = link:match("|h%[([^%]]+)%]|h")
+                    if nm and nm ~= "" then
+                        local low = nm:lower()
+                        ns.itemLinkCache[low] = link
+                        if low == targetLow then
+                            return link
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+function ns.LookupItemLink(itemName)
+    if not itemName or ns.IsSecret(itemName) or type(itemName) ~= "string" or itemName == "" then
+        return itemName or ""
+    end
+    if itemName:find("|Hitem:", 1, true) then
+        return itemName
+    end
+    local low = itemName:lower()
+    if ns.itemLinkCache[low] then
+        return ns.itemLinkCache[low]
+    end
+    local bagLink = scanBagsForItemLink(low)
+    if bagLink then
+        return bagLink
+    end
+    if C_Item and C_Item.GetItemInfo then
+        local ok, _, link = pcall(C_Item.GetItemInfo, itemName)
+        if ok and link and not ns.IsSecret(link) and type(link) == "string" and link:find("|Hitem:", 1, true) then
+            ns.CacheItemLink(itemName, link)
+            return link
+        end
+    elseif GetItemInfo then
+        local ok, _, link = pcall(GetItemInfo, itemName)
+        if ok and link and not ns.IsSecret(link) and type(link) == "string" and link:find("|Hitem:", 1, true) then
+            ns.CacheItemLink(itemName, link)
+            return link
+        end
+    end
+    return itemName
+end
+
+function ns.BuildQuestLink(questID, title, questLevel)
+    if not title or ns.IsSecret(title) or type(title) ~= "string" or title == "" then
+        return title or ""
+    end
+    if title:find("|Hquest:", 1, true) then
+        return title
+    end
+    local qID = ns.SafeNum(questID, 0)
+    if qID > 0 then
+        if GetQuestLink then
+            local ok, qLink = pcall(GetQuestLink, qID)
+            if ok and qLink and not ns.IsSecret(qLink) and type(qLink) == "string" and qLink:find("|Hquest:", 1, true) then
+                return qLink
+            end
+        end
+        local qLvl = ns.SafeNum(questLevel, 0)
+        if qLvl <= 0 then
+            qLvl = ns.SafeNum(UnitLevel and UnitLevel("player"), 1)
+        end
+        return string.format("|cffffff00|Hquest:%d:%d|h[%s]|h|r", qID, qLvl, title)
+    end
+    return title
+end
+
 -- 6. Loot & Crafts (handles both hex |cXXXXXXXX and modern named |cnIQ#: links on WoW Forever 16001)
 ns.RegisterEvent("CHAT_MSG_LOOT", function(_, msg)
     if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+    local fullLink = msg:match("(|c%x%x%x%x%x%x%x%x|Hitem:[^|]+|h%[[^%]]+%]|h|r)")
+        or msg:match("(|cn[^|:]+:|Hitem:[^|]+|h%[[^%]]+%]|h|r)")
+        or msg:match("(|Hitem:[^|]+|h%[[^%]]+%]|h)")
     local itemIDStr, itemName = msg:match("|Hitem:(%d+)[^|]*|h%[([^%]]+)%]|h")
     if not itemName or itemName == "" then return end
+    if fullLink then
+        ns.CacheItemLink(itemName, fullLink)
+    end
     local itemID = tonumber(itemIDStr) or 0
     local qty = tonumber(msg:match("|h|r%s*x(%d+)")) or tonumber(msg:match("|h%s*x(%d+)")) or 1
     local _, stats = ns.EnsureDB()
@@ -972,7 +1072,12 @@ local function scanConsumablesInBags()
                             if not nm or nm == "" then
                                 nm = C_Item.GetItemNameByID and ns.SafeStr(C_Item.GetItemNameByID(id), "") or ""
                             end
-                            if nm and nm ~= "" then names[id] = nm end
+                            if nm and nm ~= "" then
+                                names[id] = nm
+                                if link ~= "" and ns.CacheItemLink then
+                                    ns.CacheItemLink(nm, link)
+                                end
+                            end
                         end
                     end
                 end

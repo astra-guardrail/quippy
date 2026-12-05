@@ -407,15 +407,41 @@ local function prependVoiceOpener(s, openers, qOpeners)
     return op .. s
 end
 
+-- Stash / restore real WoW item & quest hyperlinks so Attitude dialect swaps NEVER corrupt links!
+local function stashWoWLinks(text)
+    local links = {}
+    local function save(link)
+        links[#links + 1] = link
+        return "\1QPLK" .. #links .. "\2"
+    end
+    text = text:gsub("|c%x%x%x%x%x%x%x%x|H[^|]+|h%[[^%]]+%]|h|r", save)
+    text = text:gsub("|cn[^|:]+:|H[^|]+|h%[[^%]]+%]|h|r", save)
+    text = text:gsub("|H[^|]+|h%[[^%]]+%]|h", save)
+    return text, links
+end
+
+local function restoreWoWLinks(text, links)
+    if not links or #links == 0 then return text end
+    return (text:gsub("\1QPLK(%d+)\2", function(idx)
+        return links[tonumber(idx)] or ""
+    end))
+end
+
 function ns.ApplyAttitudeTone(line, attitude)
     if not line or line == "" or not attitude or attitude == "NEUTRAL" then
         return line
     end
 
+    local safeLine, stashedLinks = stashWoWLinks(line)
+
     -- Split off any trailing parenthetical stat like " (Herbalism 70)" so factual stats remain untouched
-    local body, statTail = line:match("^(.-)(%s*%([^()]+%))$")
+    local body, statTail = safeLine:match("^(.-)(%s*%([^()]+%))$")
     if not body then
-        body, statTail = line, ""
+        body, statTail = safeLine, ""
+    end
+
+    local function finish(out)
+        return restoreWoWLinks(out .. statTail, stashedLinks)
     end
 
     if attitude == "ORC" then
@@ -447,7 +473,7 @@ function ns.ApplyAttitudeTone(line, attitude)
         s = s:gsub("Me am ", "Me ")
         s = s:gsub("Me have ", "Me got ")
         s = safeDropIng(s)
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "SKYBORNE" then
         local s = body
@@ -469,7 +495,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "Naturally, ", "Really, ", "How quaint—", "At long last, ", "Do observe: ", "Honestly, " },
                 { "Pray tell—", "Tell me, ", "Out of idle curiosity, ", "Do enlighten me: " })
         end
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "DWARF" then
         local s = body
@@ -493,7 +519,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "Aye, ", "By the hearth, ", "Hoo! ", "Och, " },
                 { "Tell me true, ", "Aye, tell me—", "Say now, " })
         end
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "TROLL" then
         local s = body
@@ -524,7 +550,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "Heh, ", "Ooh yeah, ", "Easy now—", "Ey mon, " },
                 { "Ey mon, ", "Tell me dis, ", "Heh, " })
         end
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "UNDEAD" then
         local s = body
@@ -545,7 +571,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "How charming—", "Delightfully grim: ", "Naturally, ", "Spare me the sentiment—", "How terribly earnest: " },
                 { "Indulge my morbid curiosity: ", "Tell me honestly, ", "Pray tell, " })
         end
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "GNOME" then
         local s = body
@@ -564,7 +590,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "Aha! ", "Splendid! ", "Fascinating—", "Just as calculated: " },
                 { "Quick hypothesis—", "Curious question: ", "Tell me, " })
         end
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "NIGHTELF" then
         local s = body
@@ -574,7 +600,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "In quiet patience, ", "Beneath calm stars, ", "Still as moonlight—", "In time, " },
                 { "Speak softly—", "Under the quiet sky, ", "Tell me, traveler: " })
         end
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "TAUREN" then
         local s = body
@@ -584,7 +610,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "Easy now—", "Steady as the wind, ", "With patience, ", "In good time, " },
                 { "Walk with me a moment—", "Tell me, friend: ", "Pause and tell me, " })
         end
-        return s .. statTail
+        return finish(s)
 
     elseif attitude == "HUMAN" then
         local s = body
@@ -594,7 +620,7 @@ function ns.ApplyAttitudeTone(line, attitude)
                 { "Fair fortune—", "Well met, ", "Steady on—", "Truth be told, " },
                 { "Tell me, companion: ", "Say, friend—", "By your leave, " })
         end
-        return s .. statTail
+        return finish(s)
     end
 
     return line
@@ -683,6 +709,10 @@ function ns.RenderTemplate(entry, ctx)
     end)
 
     if missing then return nil end
+    -- Strip redundant single quotes wrapping clickable WoW quest/item hyperlinks (e.g. '[Quest]' -> [Quest])
+    rendered = rendered:gsub("'(|c%x%x%x%x%x%x%x%x|H[^|]+|h%[[^%]]+%]|h|r)'", "%1")
+    rendered = rendered:gsub("'(|cn[^|:]+:|H[^|]+|h%[[^%]]+%]|h|r)'", "%1")
+    rendered = rendered:gsub("'(|H[^|]+|h%[[^%]]+%]|h)'", "%1")
     -- Singular grammar polish so count = 1 never reads "1 foes", "1 falls", "1 feasts", etc.
     rendered = rendered:gsub("(%f[%d]1%s+)(%a+)", function(prefix, word)
         local singulars = {
@@ -1972,7 +2002,7 @@ function ns.GenerateAuctionLine(itemOverride, priceOverride)
     ns.lastAuctionContext = { item = item or "", price = price or "" }
     if item and item ~= "" then
         ctx.raw.auctionItem = item
-        ctx.tokens.auctionItem = item
+        ctx.tokens.auctionItem = ns.LookupItemLink and ns.LookupItemLink(item) or item
     end
     if price and price ~= "" then
         ctx.raw.auctionPrice = price
@@ -2386,7 +2416,7 @@ function ns.GenerateQuestProgressLine(kind, targetName, cur, max)
     local qProg = string.format("%d/%d", qCur, qMax)
 
     ctx.raw.questTarget = qTarget
-    ctx.tokens.questTarget = qTarget
+    ctx.tokens.questTarget = (qKind == "collect" and ns.LookupItemLink) and ns.LookupItemLink(qTarget) or qTarget
     ctx.raw.questCur = qCur
     ctx.tokens.questCur = tostring(qCur)
     ctx.raw.questMax = qMax
@@ -2423,19 +2453,22 @@ function ns.GenerateQuestProgressLine(kind, targetName, cur, max)
     return ns.ApplyAttitudeTone(line or string.format("Steady progress on %s (%s)!", qTarget, qProg), att), "questprog"
 end
 
--- Quest Ready to Turn In ({questTitle}, destination {questTurnIn}!) RP quip generator
-function ns.GenerateQuestReadyLine(questTitle, turnInDest)
+-- Quest Ready to Turn In ({questTitle} as clickable Questie-style link, destination {questTurnIn}!) RP quip generator
+function ns.GenerateQuestReadyLine(questTitle, turnInDest, questID, questLevel)
     local ctx = ns.BuildSpeechContext()
     local att = ns.GetEffectiveAttitude(ctx)
 
     local qTitle = (questTitle and questTitle ~= "") and questTitle or "our latest errand"
     local qDest = (turnInDest and turnInDest ~= "") and turnInDest or ""
+    local qID = ns.SafeNum(questID, 0)
+    local qLvl = ns.SafeNum(questLevel, 0)
 
+    local displayTitle = (qID > 0 and ns.BuildQuestLink) and ns.BuildQuestLink(qID, qTitle, qLvl) or qTitle
     ctx.raw.questTitle = qTitle
-    ctx.tokens.questTitle = qTitle
+    ctx.tokens.questTitle = displayTitle
     ctx.raw.questTurnIn = qDest
     ctx.tokens.questTurnIn = qDest
-    ns.lastQuestReadyContext = { title = qTitle, dest = qDest }
+    ns.lastQuestReadyContext = { title = qTitle, dest = qDest, id = qID, level = qLvl }
 
     if ns.TryPickCustomQuip then
         local cLine = ns.TryPickCustomQuip("questready", ctx)

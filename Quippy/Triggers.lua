@@ -299,7 +299,7 @@ local function generateLineForMode(mode, isReroll)
         return ns.GenerateQuestProgressLine(qc and qc.kind or "collect", qc and qc.target or nil, qc and qc.cur or 4, qc and qc.max or 8)
     elseif mode == "questready" then
         local qr = isReroll and ns.lastQuestReadyContext or nil
-        return ns.GenerateQuestReadyLine(qr and qr.title or nil, qr and qr.dest or nil)
+        return ns.GenerateQuestReadyLine(qr and qr.title or nil, qr and qr.dest or nil, qr and qr.id or nil, qr and qr.level or nil)
     elseif mode == "autorun" then
         local ar = isReroll and ns.lastAutorunContext or nil
         return ns.GenerateAutorunLine(ar and ar.mounted or nil)
@@ -323,8 +323,33 @@ local function generateLineForMode(mode, isReroll)
     return ns.GenerateCampfireLine()
 end
 
+-- Preserve valid WoW item & quest hyperlinks (Questie / shift-click style!) while stripping stray pipes/newlines
+-- and enforcing WoW's 255-byte chat limit so a link is never truncated mid-escape.
 local function sanitizeChatLine(line)
-    return (tostring(line or ""):gsub("[\r\n|]", " "))
+    local s = tostring(line or ""):gsub("[\r\n]+", " ")
+    local links = {}
+    local function stash(lk)
+        links[#links + 1] = lk
+        return "\1QPLK" .. #links .. "\2"
+    end
+    s = s:gsub("|c%x%x%x%x%x%x%x%x|Hitem:[^|]+|h%[[^%]]+%]|h|r", stash)
+    s = s:gsub("|cn[^|:]+:|Hitem:[^|]+|h%[[^%]]+%]|h|r", stash)
+    s = s:gsub("|c%x%x%x%x%x%x%x%x|Hquest:[^|]+|h%[[^%]]+%]|h|r", stash)
+    s = s:gsub("|Hitem:[^|]+|h%[[^%]]+%]|h", stash)
+    s = s:gsub("|Hquest:[^|]+|h%[[^%]]+%]|h", stash)
+    -- Strip any remaining unmatched/stray pipes so WoW never rejects the message
+    s = s:gsub("|", " ")
+    local restored = s:gsub("\1QPLK(%d+)\2", function(idx)
+        return links[tonumber(idx)] or ""
+    end)
+    -- If hyperlink byte overhead would exceed WoW's 255-byte chat limit, gracefully unwrap links to [Display Name]
+    if #restored > 250 and #links > 0 then
+        restored = s:gsub("\1QPLK(%d+)\2", function(idx)
+            local lk = links[tonumber(idx)] or ""
+            return lk:match("|h(%[[^%]]+%])|h") or ""
+        end)
+    end
+    return restored
 end
 
 local function applySecureMacro(btn, line)
@@ -2009,6 +2034,10 @@ local function captureClassicSellSlot(buyoutFallback)
     if type(GetAuctionSellItemInfo) ~= "function" then return end
     local ok, name, _, _, _, _, _, _, _, _, buyoutPrice = pcall(GetAuctionSellItemInfo)
     if ok and name and not ns.IsSecret(name) and type(name) == "string" and name ~= "" then
+        if type(GetAuctionSellItemLink) == "function" and ns.CacheItemLink then
+            local okL, lk = pcall(GetAuctionSellItemLink)
+            if okL and lk then ns.CacheItemLink(name, lk) end
+        end
         local fb = ns.SafeNum(buyoutFallback, 0)
         local bp = ns.SafeNum(buyoutPrice, 0)
         local price = (fb > 0) and fb or (bp > 0 and bp) or 0
@@ -2039,9 +2068,15 @@ if hooksecurefunc then
         if type(C_AuctionHouse.PostItem) == "function" then
             hooksecurefunc(C_AuctionHouse, "PostItem", function(itemLocation, _, _, bid, buyout)
                 local nm = ""
-                if itemLocation and C_Item and C_Item.GetItemName then
-                    local ok, n = pcall(C_Item.GetItemName, itemLocation)
-                    if ok then nm = ns.SafeStr(n, "") end
+                if itemLocation and C_Item then
+                    if C_Item.GetItemName then
+                        local ok, n = pcall(C_Item.GetItemName, itemLocation)
+                        if ok then nm = ns.SafeStr(n, "") end
+                    end
+                    if nm ~= "" and C_Item.GetItemLink and ns.CacheItemLink then
+                        local okL, lk = pcall(C_Item.GetItemLink, itemLocation)
+                        if okL and lk then ns.CacheItemLink(nm, lk) end
+                    end
                 end
                 local bp = ns.SafeNum(buyout, 0)
                 local bd = ns.SafeNum(bid, 0)
@@ -2051,9 +2086,15 @@ if hooksecurefunc then
         if type(C_AuctionHouse.PostCommodity) == "function" then
             hooksecurefunc(C_AuctionHouse, "PostCommodity", function(itemLocation, _, _, unitPrice)
                 local nm = ""
-                if itemLocation and C_Item and C_Item.GetItemName then
-                    local ok, n = pcall(C_Item.GetItemName, itemLocation)
-                    if ok then nm = ns.SafeStr(n, "") end
+                if itemLocation and C_Item then
+                    if C_Item.GetItemName then
+                        local ok, n = pcall(C_Item.GetItemName, itemLocation)
+                        if ok then nm = ns.SafeStr(n, "") end
+                    end
+                    if nm ~= "" and C_Item.GetItemLink and ns.CacheItemLink then
+                        local okL, lk = pcall(C_Item.GetItemLink, itemLocation)
+                        if okL and lk then ns.CacheItemLink(nm, lk) end
+                    end
                 end
                 captureAuctionListing(nm, unitPrice)
             end)
@@ -2822,7 +2863,8 @@ local function scanQuestLogEntries()
                         local okC, c = pcall(C_QuestLog.IsComplete, qID)
                         if okC and not ns.IsSecret(c) and c then isComp = true end
                     end
-                    entries[#entries + 1] = { id = qID, index = i, title = title, complete = isComp }
+                    local qLvl = ns.SafeNum(info.level, 0)
+                    entries[#entries + 1] = { id = qID, index = i, title = title, level = qLvl, complete = isComp }
                 end
             end
         end
@@ -2830,12 +2872,12 @@ local function scanQuestLogEntries()
         local okN, n = pcall(GetNumQuestLogEntries)
         n = okN and ns.SafeNum(n, 0) or 0
         for i = 1, n do
-            local okT, title, _, _, isHeader, _, isComplete, _, questID = pcall(GetQuestLogTitle, i)
+            local okT, title, qLvlRaw, _, isHeader, _, isComplete, _, questID = pcall(GetQuestLogTitle, i)
             if okT and not isHeader and title and not ns.IsSecret(title) and type(title) == "string" and title ~= "" then
                 local qID = ns.SafeNum(questID, 0)
                 local key = (qID > 0) and qID or title
                 local comp = (not ns.IsSecret(isComplete)) and (isComplete == 1 or isComplete == true) or false
-                entries[#entries + 1] = { id = key, index = i, title = title, complete = comp }
+                entries[#entries + 1] = { id = key, questID = qID, index = i, title = title, level = ns.SafeNum(qLvlRaw, 0), complete = comp }
             end
         end
     end
@@ -2861,10 +2903,10 @@ local function lookupQuestTurnInDest(entry)
     return ""
 end
 
-local function fireQuestReadyQuip(title, dest)
+local function fireQuestReadyQuip(title, dest, questID, questLevel)
     if not isTriggerEnabled("questready") then return end
     if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
-        pendingQuestReady = { title = title, dest = dest, at = time() }
+        pendingQuestReady = { title = title, dest = dest, id = questID, level = questLevel, at = time() }
         return
     end
     local now = time()
@@ -2873,7 +2915,7 @@ local function fireQuestReadyQuip(title, dest)
     lastAutoQuipAt = now
     pendingQuestProg = nil -- Quest Ready supersedes the final objective progress line!
 
-    local line = ns.GenerateQuestReadyLine(title, dest)
+    local line = ns.GenerateQuestReadyLine(title, dest, questID, questLevel)
     local reason = "Quest ready to turn in: " .. title
     if dest and dest ~= "" then
         reason = reason .. " -> " .. dest
@@ -2909,7 +2951,8 @@ ns.RegisterEvent("QUEST_LOG_UPDATE", function()
 
     if newlyReady and isTriggerEnabled("questready") then
         local dest = lookupQuestTurnInDest(newlyReady)
-        fireQuestReadyQuip(newlyReady.title, dest)
+        local qID = (type(newlyReady.id) == "number") and newlyReady.id or (newlyReady.questID or 0)
+        fireQuestReadyQuip(newlyReady.title, dest, qID, newlyReady.level or 0)
     end
 end)
 
@@ -2992,7 +3035,7 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
             pendingQuestReady = nil
             pendingQuestProg = nil
             if (now - qr.at) <= 45 then
-                fireQuestReadyQuip(qr.title, qr.dest)
+                fireQuestReadyQuip(qr.title, qr.dest, qr.id, qr.level)
             end
             return
         end
