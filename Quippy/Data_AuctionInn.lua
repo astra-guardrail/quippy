@@ -217,8 +217,8 @@ ns.AuctionQuips = {
             { req = "auctionItem", t = "I tallied the deposit ratio, double-checked the margins, and placed {auctionItem} squarely on the floor!" },
             { req = "auctionItem", t = "Oh, marvelous! Let us test my latest pricing hypothesis using {auctionItem} as our specimen!" },
             { req = "auctionItem", t = "Catalogued, stamped, and mathematically poised for swift turnover: {auctionItem} is officially live!" },
-            { req = "auctionItem", t = "Do note the efficiency—pack weight decreased by {auctionItem}, projected liquidity rising sharply!" },
-            { req = "auctionItem", t = "If my supply-and-demand doodles hold true, {auctionItem} ought to spark an immediate bidding cascade!" },
+            { req = "auctionItem", t = "Do note the efficiency—my pack is lighter without {auctionItem}, and my coin purse stands to grow!" },
+            { req = "auctionItem", t = "If my merchant sketches hold true, {auctionItem} ought to spark an immediate bidding cascade!" },
             { req = "auctionItem", t = "Wait until the merchants examine {auctionItem}—my margin notes predict a positively brisk sale!" },
         },
 
@@ -567,7 +567,7 @@ ns.InnBindQuips = {
             { req = "hearthDest", t = "Smart move right here: put me home in {hearth} where da stew smells extra good!" },
             { req = "hearthDest", t = "Alright, rock, don't forget! When me squeezes ya, take me straight to {hearth}!" },
             { req = "hearthDest", t = "Me boots are tired, so {hearth} gets to be home tonight. And tomorrow too!" },
-            { req = "hearthDest", t = "Done deal! {hearth} is officially me nap headquarters!" },
+            { req = "hearthDest", t = "Done deal! {hearth} is officially me new bunkhouse!" },
         },
 
         UNDEAD = {

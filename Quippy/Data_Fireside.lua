@@ -1123,7 +1123,7 @@ ns.CannibalizeQuips = {
         ORC = {
             "Hey, don't look so weird—free meat right here on da ground! Saves coin!",
             "Crunch, crunch! Tastes kinda funny, fixes me scrapes real good though!",
-            "No fire needed, no cookin' needed! Dat's what me call fast food!",
+            "No fire needed, no cookin' needed! Dat's what me call a battlefield snack!",
             "Wait a sec! Me busy havin' a quick nibble right here!",
             "He tried to bonk me, now me eatin' him. Fair trade!",
             "Ooh, chewy! Way better dan dry bread in me pocket!",

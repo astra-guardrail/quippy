@@ -632,7 +632,7 @@ ns.AttitudeQuips.ORC = {
         "Nothing slows ya down like hunger—and me ain't hungry no more!",
         "Dat meal stuck right to me ribs! Pure power!",
         "Well fed and ready for whatever jumps outta da bushes!",
-        "Taste was ten outta ten, fullness is ten outta ten!",
+        "Taste was grand, fullness is even grander!",
         "Feel like me could run uphill both ways after dat feast!",
         "Hearty grub makes every fight feel half as hard!",
         "Belly's purrin' like a warm stove—time to get movin'!",

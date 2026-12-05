@@ -29,6 +29,11 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "innbind",     label = "New Inn Home" },
     { key = "partyheal",   label = "Party Heal" },
     { key = "randobuff",   label = "Stranger Buff" },
+    { key = "death",       label = "Upon Death" },
+    { key = "emotes",      label = "Social Emotes" },
+    { key = "gatherfail",  label = "Can't Gather Yet" },
+    { key = "questprog",   label = "Quest Progress" },
+    { key = "questready",  label = "Quest Turn-In" },
 }
 
 local VALID_TRIGGER_KEYS = {}
@@ -82,6 +87,19 @@ local TRIGGER_ALIASES = {
     ["stranger"] = "randobuff",
     ["strangerbuff"] = "randobuff",
     ["rando"] = "randobuff",
+    ["die"] = "death",
+    ["died"] = "death",
+    ["dead"] = "death",
+    ["rip"] = "death",
+    ["emote"] = "emotes",
+    ["flirt"] = "emotes",
+    ["dance"] = "emotes",
+    ["toohigh"] = "gatherfail",
+    ["gather"] = "gatherfail",
+    ["quest"] = "questprog",
+    ["qprog"] = "questprog",
+    ["turnin"] = "questready",
+    ["qready"] = "questready",
 }
 
 function ns.NormalizeCustomTriggerKey(key)
@@ -626,10 +644,11 @@ local function ensureJSONFrame()
     guide:SetText(
         "How to Import JSON:\n" ..
         "1. Paste JSON below as: (A) Scoped {\"global\":{...}, \"character\":{...}}, (B) Trigger map {\"campfire\":[\"...\"]} (uses current tab), or (C) Plain list [\"line 1\", \"line 2\"] (uses current tab & trigger).\n" ..
-        "2. Valid triggers: general, campfire, food, eat, drink, sleepingbag, hearthstone, flight, transport, travel, skillup, levelup, polymorph, cannibalize, auction, innbind, partyheal, randobuff.\n" ..
-        "3. Dynamic tokens you can use: {name} {zone} {subzone} {hearth} {prevHome} {level} {race} {class} {skill} {skillRank} {flightFrom} {flightTo} {sleepPartner} {auctionItem} {auctionPrice} {partyMember} {healerName} {healSpell} {buffName} {bufferName} {nearbyMob}."
+        "2. Valid triggers: general, campfire, food, eat, drink, sleepingbag, hearthstone, flight, transport, travel, skillup, levelup, polymorph, cannibalize, auction, innbind, partyheal, randobuff, death, emotes, gatherfail, questprog, questready.\n" ..
+        "3. Dynamic tokens: {name} {zone} {subzone} {hearth} {prevHome} {level} {race} {class} {skill} {skillRank} {flightFrom} {flightTo} {sleepPartner} {auctionItem} {auctionPrice} {partyMember} {healerName} {healSpell} {buffName} {bufferName} {killer} {deaths} {emoteTarget} {reqSkill} {reqRank} {gatherTarget} {questTarget} {questProgress} {questTitle} {questTurnIn} {nearbyMob}."
     )
-    y = y - 92
+    local guideH = guide.GetStringHeight and guide:GetStringHeight() or 92
+    y = y - math.max(96, math.ceil(guideH) + 12)
 
     -- Quick export / sample loader row
     local expCurBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -864,7 +883,7 @@ local function ensureCustomFrame()
 
     y = y - 32
 
-    -- Left Sidebar: All 18 Triggers
+    -- Left Sidebar: Scrollable list of all Triggers
     local sideBg = CreateFrame("Frame", nil, f, "BackdropTemplate")
     sideBg:SetPoint("TOPLEFT", leftX, y)
     sideBg:SetSize(192, 424)
@@ -877,11 +896,18 @@ local function ensureCustomFrame()
     sideBg:SetBackdropColor(0.06, 0.06, 0.09, 0.95)
     sideBg:SetBackdropBorderColor(0.35, 0.36, 0.42, 0.9)
 
+    local sideScroll = CreateFrame("ScrollFrame", "QuippyCustomTriggerScroll", sideBg, "UIPanelScrollFrameTemplate")
+    sideScroll:SetPoint("TOPLEFT", 5, -6)
+    sideScroll:SetPoint("BOTTOMRIGHT", -24, 6)
+    local sideChild = CreateFrame("Frame", nil, sideScroll)
+    sideChild:SetSize(160, #ns.CUSTOM_TRIGGER_LIST * 23 + 8)
+    sideScroll:SetScrollChild(sideChild)
+
     local trigBtns = {}
     for i, def in ipairs(ns.CUSTOM_TRIGGER_LIST) do
-        local tb = CreateFrame("Button", nil, sideBg, "BackdropTemplate")
-        tb:SetSize(180, 21.5)
-        tb:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 22.8)
+        local tb = CreateFrame("Button", nil, sideChild, "BackdropTemplate")
+        tb:SetSize(158, 21)
+        tb:SetPoint("TOPLEFT", 0, -(i - 1) * 23)
         tb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
         local lfs = tb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         lfs:SetPoint("LEFT", 8, 0)

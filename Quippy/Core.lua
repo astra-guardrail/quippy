@@ -101,6 +101,11 @@ function ns.EnsureDB()
             innbind = true,
             partyheal = true,
             randobuff = true,
+            death = true,
+            emotes = true,
+            gatherfail = true,
+            questprog = true,
+            questready = true,
         },
         skillSteps = {
             gathering = 1,
@@ -115,7 +120,7 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -127,6 +132,11 @@ function ns.EnsureDB()
         if s.triggers.innbind == nil then s.triggers.innbind = true end
         if s.triggers.partyheal == nil then s.triggers.partyheal = true end
         if s.triggers.randobuff == nil then s.triggers.randobuff = true end
+        if s.triggers.death == nil then s.triggers.death = true end
+        if s.triggers.emotes == nil then s.triggers.emotes = true end
+        if s.triggers.gatherfail == nil then s.triggers.gatherfail = true end
+        if s.triggers.questprog == nil then s.triggers.questprog = true end
+        if s.triggers.questready == nil then s.triggers.questready = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -340,7 +350,40 @@ local LOWER_OK_WORDS = {
     ["has"] = true, ["would"] = true, ["could"] = true, ["ever"] = true, ["is"] = true, ["are"] = true,
     ["if"] = true, ["our"] = true, ["your"] = true, ["we"] = true, ["you"] = true, ["they"] = true,
     ["it"] = true, ["at"] = true, ["in"] = true, ["on"] = true, ["for"] = true, ["after"] = true,
+    ["sometimes"] = true, ["someone"] = true, ["nobody"] = true, ["always"] = true, ["never"] = true,
+    ["once"] = true, ["while"] = true, ["though"] = true, ["perhaps"] = true, ["between"] = true,
+    ["until"] = true, ["before"] = true, ["today"] = true, ["tonight"] = true, ["tomorrow"] = true,
+    ["fresh"] = true, ["warm"] = true, ["cold"] = true, ["clear"] = true, ["many"] = true,
+    ["most"] = true, ["more"] = true,
 }
+
+-- Safe -ing -> -in' participle converter (never mangles King, Ring, Spring, Morning, Winterspring, Healing Wave, etc.)
+local KEEP_ING_WORDS = {
+    king = true, ring = true, spring = true, morning = true, evening = true,
+    nothing = true, something = true, anything = true, everything = true,
+    thing = true, bring = true, swing = true, string = true, sting = true,
+    sling = true, wing = true, fling = true, cling = true, wring = true,
+    sing = true, ding = true, ping = true, kingly = true,
+    mining = true, skinning = true, fishing = true, cooking = true,
+    tailoring = true, enchanting = true, engineering = true,
+    blacksmithing = true, leatherworking = true, lockpicking = true,
+    blessing = true,
+}
+
+local function safeDropIng(text)
+    return text:gsub("(%f[%a])(%l%l%l+)(ing)(%f[%A])", function(b, stem, _, e)
+        local full = stem .. "ing"
+        if KEEP_ING_WORDS[full] then
+            return b .. full .. e
+        end
+        return b .. stem .. "in'" .. e
+    end)
+end
+
+-- Safe lowercase-only word swap (protects capitalized proper nouns like "The Barrens", "Great Forge", and hyphenated compounds like "good-bye")
+local function safeLowerSwap(text, fromWord, toWord)
+    return text:gsub("(%f[%a])" .. fromWord .. "(%f[^%a%-])", "%1" .. toWord .. "%2")
+end
 
 local function prependVoiceOpener(s, openers, qOpeners)
     local isQuestion = (s:sub(-1) == "?")
@@ -384,7 +427,6 @@ function ns.ApplyAttitudeTone(line, attitude)
             { "them", "dem" },
             { "there", "dere" },
             { "their", "deir" },
-            { "the", "da" },
             { "with", "wit" },
             { "your", "ya" },
             { "my", "me" },
@@ -392,10 +434,13 @@ function ns.ApplyAttitudeTone(line, attitude)
         for _, pair in ipairs(swaps) do
             s = preserveCaseSub(s, pair[1], pair[2])
         end
-        s = s:gsub("(%f[%a])I(%f[%A])", "%1Me%2")
+        -- Only lowercase "the" so proper zone/dungeon names ("The Barrens", "The Deadmines") stay intact
+        s = safeLowerSwap(s, "the", "da")
+        -- Guard "I" against contractions (never produce "Me'm", "Me've", "Me'll")
+        s = s:gsub("(%f[%a])I(%f[^%a'])", "%1Me%2")
         s = s:gsub("Me am ", "Me ")
         s = s:gsub("Me have ", "Me got ")
-        s = s:gsub("ing(%f[%A])", "in'%1")
+        s = safeDropIng(s)
         return s .. statTail
 
     elseif attitude == "SKYBORNE" then
@@ -409,8 +454,9 @@ function ns.ApplyAttitudeTone(line, attitude)
             { "weird", "dreadfully provincial" },
         }
         for _, pair in ipairs(swaps) do
-            s = preserveCaseSub(s, pair[1], pair[2])
+            s = safeLowerSwap(s, pair[1], pair[2])
         end
+        s = s:gsub("(%f[%a])a exquisite(%f[%A])", "%1an exquisite%2")
         local low = s:lower()
         if not (low:find("^naturally") or low:find("^really") or low:find("^how ") or low:find("^at long last") or low:find("^do ") or low:find("^pray ")) then
             s = prependVoiceOpener(s,
@@ -434,7 +480,7 @@ function ns.ApplyAttitudeTone(line, attitude)
         for _, pair in ipairs(swaps) do
             s = preserveCaseSub(s, pair[1], pair[2])
         end
-        s = s:gsub("ing(%f[%A])", "in'%1")
+        s = safeDropIng(s)
         local low = s:lower()
         if not (low:find("^aye") or low:find("^by ") or low:find("^och") or low:find("^bah") or low:find("^hoo")) then
             s = prependVoiceOpener(s,
@@ -458,14 +504,14 @@ function ns.ApplyAttitudeTone(line, attitude)
             { "them", "dem" },
             { "there", "dere" },
             { "their", "deir" },
-            { "the", "da" },
             { "your", "ya" },
             { "you", "ya" },
         }
         for _, pair in ipairs(swaps) do
             s = preserveCaseSub(s, pair[1], pair[2])
         end
-        s = s:gsub("ing(%f[%A])", "in'%1")
+        s = safeLowerSwap(s, "the", "da")
+        s = safeDropIng(s)
         local low = s:lower()
         if not (low:find("^heh") or low:find("^ooh") or low:find("^ey") or low:find("^ya ")) then
             s = prependVoiceOpener(s,
@@ -483,8 +529,10 @@ function ns.ApplyAttitudeTone(line, attitude)
             { "warm", "faintly tepid" },
         }
         for _, pair in ipairs(swaps) do
-            s = preserveCaseSub(s, pair[1], pair[2])
+            s = safeLowerSwap(s, pair[1], pair[2])
         end
+        s = s:gsub("(%f[%a])a almost bearable(%f[%A])", "%1an almost bearable%2")
+        s = s:gsub("(%f[%a])A almost bearable(%f[%A])", "%1An almost bearable%2")
         local low = s:lower()
         if not (low:find("^how ") or low:find("^delightful") or low:find("^fascinating") or low:find("^truly") or low:find("^pardon")) then
             s = prependVoiceOpener(s,
@@ -502,7 +550,7 @@ function ns.ApplyAttitudeTone(line, attitude)
             { "strange", "statistically fascinating" },
         }
         for _, pair in ipairs(swaps) do
-            s = preserveCaseSub(s, pair[1], pair[2])
+            s = safeLowerSwap(s, pair[1], pair[2])
         end
         local low = s:lower()
         if not (low:find("^aha") or low:find("^eureka") or low:find("^splendid") or low:find("^fascinating") or low:find("^ooh")) then
@@ -629,6 +677,19 @@ function ns.RenderTemplate(entry, ctx)
     end)
 
     if missing then return nil end
+    -- Singular grammar polish so count = 1 never reads "1 foes", "1 falls", "1 feasts", etc.
+    rendered = rendered:gsub("(%f[%d]1%s+)(%a+)", function(prefix, word)
+        local singulars = {
+            foes = "foe", falls = "fall", feasts = "feast", herbs = "herb", ores = "ore",
+            hides = "hide", skins = "skin", quests = "quest", errands = "errand",
+            vials = "vial", drinks = "drink", polymorphs = "polymorph", campfires = "campfire",
+            bandages = "bandage", potions = "potion", spells = "spell", invocations = "invocation",
+            spoils = "spoil", lands = "land", corners = "corner", humanoids = "humanoid",
+            times = "time", uses = "use", trips = "trip", deaths = "death", funerals = "funeral",
+            Blinks = "Blink", Charges = "Charge", vanishes = "vanish", meals = "meal",
+        }
+        return prefix .. (singulars[word] or word)
+    end)
     return rendered
 end
 
@@ -678,6 +739,55 @@ function ns.PickConversationStarter(ctx)
     return ns.PickRandom(pool)
 end
 
+-- Accurate Server Time-of-Day + True Zone Climate Atmosphere helper for chill moments
+-- (WoW's Lua API does not expose live rain/snow precipitation, so we use exact GetGameTime + true zone biome!)
+local ZONE_CLIMATE_MAP = {
+    ["dun morogh"] = "SNOW", ["winterspring"] = "SNOW", ["alterac mountains"] = "SNOW", ["ironforge"] = "SNOW",
+    ["tanaris"] = "DESERT", ["silithus"] = "DESERT", ["blasted lands"] = "DESERT", ["badlands"] = "DESERT",
+    ["burning steppes"] = "DESERT", ["searing gorge"] = "DESERT", ["desolace"] = "DESERT",
+    ["thousand needles"] = "DESERT", ["durotar"] = "DESERT", ["the barrens"] = "DESERT",
+    ["duskwood"] = "SWAMP", ["swamp of sorrows"] = "SWAMP", ["dustwallow marsh"] = "SWAMP",
+    ["wetlands"] = "SWAMP", ["tirisfal glades"] = "SWAMP", ["silverpine forest"] = "SWAMP",
+    ["western plaguelands"] = "SWAMP", ["eastern plaguelands"] = "SWAMP", ["felwood"] = "SWAMP", ["deadwind pass"] = "SWAMP",
+    ["stranglethorn vale"] = "JUNGLE", ["un'goro crater"] = "JUNGLE", ["feralas"] = "JUNGLE",
+    ["westfall"] = "COAST", ["darkshore"] = "COAST", ["azshara"] = "COAST", ["hillsbrad foothills"] = "COAST",
+    ["arathi highlands"] = "COAST", ["zephras isle"] = "COAST",
+    ["elwynn forest"] = "FOREST", ["teldrassil"] = "FOREST", ["ashenvale"] = "FOREST", ["loch modan"] = "FOREST",
+    ["redridge mountains"] = "FOREST", ["mulgore"] = "FOREST", ["the hinterlands"] = "FOREST", ["moonglade"] = "FOREST",
+    ["stonetalon mountains"] = "FOREST",
+}
+
+local function tryPickAtmosphereChillLine(ctx, att, chance)
+    local A = ns.AtmosphereQuips
+    if not A then return nil end
+    if chance and math.random() >= chance then return nil end
+
+    local pools = {}
+    if GetGameTime then
+        local ok, hr = pcall(GetGameTime)
+        hr = ok and ns.SafeNum(hr, -1) or -1
+        if hr >= 5 and hr <= 7 and A.DAWN then
+            pools[#pools + 1] = A.DAWN
+        elseif hr >= 17 and hr <= 20 and A.DUSK then
+            pools[#pools + 1] = A.DUSK
+        elseif (hr >= 21 or (hr >= 0 and hr <= 4)) and A.NIGHT then
+            pools[#pools + 1] = A.NIGHT
+        end
+    end
+    local zLow = (ctx and ctx.tokens and ctx.tokens.zone or ""):lower()
+    local clim = ZONE_CLIMATE_MAP[zLow]
+    if clim and A[clim] then
+        pools[#pools + 1] = A[clim]
+    end
+    if #pools == 0 then return nil end
+    local chosen = pools[math.random(1, #pools)]
+    local line = ns.PickTemplatedLine(chosen, ctx)
+    if line then
+        return ns.ApplyAttitudeTone(line, att)
+    end
+    return nil
+end
+
 -- Helper: pick a party-addressed quip when the player is currently grouped with someone!
 local function tryPickPartyQuip(poolKey, ctx, att, chance)
     if not ctx or not ctx.raw or not ctx.raw.partyMember or ctx.raw.partyMember == "" then
@@ -716,6 +826,8 @@ function ns.GenerateCampfireLine(forceCategory)
     if not forceCategory then
         local pLine = tryPickPartyQuip("Campfire", ctx, att, 0.60)
         if pLine then return pLine, "campfire" end
+        local atmLine = tryPickAtmosphereChillLine(ctx, att, 0.14)
+        if atmLine then return atmLine, "campfire" end
     end
     local attWeight = isCrossRaceAttitude(ctx, att) and 0.55 or 0.65
     if att ~= "NEUTRAL" and not forceCategory and math.random() < attWeight then
@@ -1276,7 +1388,7 @@ function ns.GetSkillUnlock(skillName, rank)
     local cat = ns.ResolveSkillCategory(skillName)
     local tbl = ns.SkillUnlocks[cat]
     if not tbl then return nil end
-    return tbl[tonumber(rank) or 0]
+    return tbl[ns.SafeNum(rank, 0)]
 end
 
 ns.SkillMilestones = {
@@ -1361,7 +1473,7 @@ ns.SkillCadenceGroup = {
 }
 
 function ns.IsSkillTriggerRank(skillName, rank)
-    rank = tonumber(rank) or 0
+    rank = ns.SafeNum(rank, 0)
     if rank <= 0 then return false end
     if ns.GetSkillUnlock(skillName, rank) ~= nil then return true end
     if ns.SkillMilestones[rank] == true then return true end
@@ -1381,8 +1493,9 @@ end
 function ns.GenerateLevelUpLine(newLevel)
     local ctx = ns.BuildSpeechContext()
     local att = ns.GetEffectiveAttitude(ctx)
-    if newLevel and tonumber(newLevel) then
-        local lvl = tonumber(newLevel)
+    local safeNewLvl = ns.SafeNum(newLevel, 0)
+    if safeNewLvl > 0 then
+        local lvl = safeNewLvl
         ctx.raw.level = lvl
         ctx.tokens.level = tostring(lvl)
         -- Recompute level-dependent attire for level 40 ding (mail -> plate, leather -> mail!)
@@ -1652,6 +1765,8 @@ function ns.GenerateFlightLine(phase)
         line = pickPhaseFilteredPool(F.General, ctx, "midflight", false)
     end
     if not line and F.General then
+        local atmFlight = tryPickAtmosphereChillLine(ctx, att, 0.18)
+        if atmFlight then return atmFlight, "flight" end
         line = pickPhaseFilteredPool(F.General, ctx, "midflight", false)
     end
     return ns.ApplyAttitudeTone(line or "Strong wings beat steady against the high breeze.", att), "flight"
@@ -1677,6 +1792,8 @@ function ns.GenerateTravelLine(forceKind)
 
     local pTravel = tryPickPartyQuip("Travel", ctx, att, 0.35)
     if pTravel then return pTravel, "travel" end
+    local atmTravel = tryPickAtmosphereChillLine(ctx, att, 0.15)
+    if atmTravel then return atmTravel, "travel" end
 
     if att ~= "NEUTRAL" and math.random() < 0.70 then
         local aKey = (kind == "riding") and "TRAVEL_RIDE" or "TRAVEL_RUN"
@@ -1751,6 +1868,10 @@ function ns.GenerateTransportLine(kind, hubName)
 
     local pTrans = tryPickPartyQuip("Transport", ctx, att, 0.35)
     if pTrans then return pTrans, "transport" end
+    if not isRide then
+        local atmWait = tryPickAtmosphereChillLine(ctx, att, 0.16)
+        if atmWait then return atmWait, "transport" end
+    end
 
     if att ~= "NEUTRAL" and math.random() < 0.55 then
         local aLine = pickAttitudePool(att, isRide and "TRANSPORT_RIDE" or "TRANSPORT_WAIT", ctx)
@@ -1808,6 +1929,8 @@ function ns.GenerateSleepingBagLine(partnerOverride)
     end
 
     -- Solo sleeping bag (respects cross-race Attitude vs biological race heritage!)
+    local atmBag = tryPickAtmosphereChillLine(ctx, att, 0.16)
+    if atmBag then return atmBag, "sleepingbag" end
     local soloAttWeight = isCrossRaceAttitude(ctx, att) and 0.50 or 0.60
     if attTbl and attTbl.Solo and math.random() < soloAttWeight then
         local aSolo = ns.PickTemplatedLine(attTbl.Solo, ctx)
@@ -2072,6 +2195,267 @@ function ns.GenerateRandoBuffLine(buffOverride, bufferOverride)
     return ns.ApplyAttitudeTone(line or string.format("My thanks for the %s, kind stranger!", buff), att), "randobuff"
 end
 
+-- Upon-Death RP quip generator (100+ lines per Attitude across all 10 attitudes: Neutral + 9 playable races!)
+--   Circumstance-aware: killer ({killer}), fall, drown, party witness ({partyMember}), locale ({zone}/{subzone}), career deaths ({deaths})
+function ns.GenerateDeathLine(killerOverride, causeOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    local killer = (killerOverride ~= nil) and killerOverride or ((ns.lastDeathContext and ns.lastDeathContext.killer) or "")
+    local cause = (causeOverride ~= nil and causeOverride ~= "") and causeOverride or ((ns.lastDeathContext and ns.lastDeathContext.cause) or "combat")
+    ctx.raw.killer = killer
+    ctx.tokens.killer = killer
+    ctx.raw.deathCause = cause
+    ctx.tokens.deathCause = cause
+    ns.lastDeathContext = { killer = killer, cause = cause }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("death", ctx)
+        if cLine then return cLine, "death" end
+    end
+
+    local DQ = ns.DeathQuips
+    local D = DQ and (DQ[att] or DQ.NEUTRAL) or nil
+    if not D then
+        return "Tell the Spirit Healer I will be right along—just catching my breath on the ground first.", "death"
+    end
+
+    local line
+    if cause == "fall" and D.Fall and math.random() < 0.72 then
+        line = ns.PickTemplatedLine(D.Fall, ctx)
+    elseif cause == "drown" and D.Drown and math.random() < 0.72 then
+        line = ns.PickTemplatedLine(D.Drown, ctx)
+    end
+
+    if not line and ctx.raw.partyMember and ctx.raw.partyMember ~= "" and D.Party and math.random() < 0.28 then
+        line = ns.PickTemplatedLine(D.Party, ctx)
+    end
+
+    if not line and killer ~= "" and D.Killer and math.random() < 0.50 then
+        line = ns.PickTemplatedLine(D.Killer, ctx)
+    end
+
+    if not line and D.Locale and math.random() < 0.45 then
+        line = ns.PickTemplatedLine(D.Locale, ctx)
+    end
+
+    if not line and D.General then
+        line = ns.PickTemplatedLine(D.General, ctx)
+    end
+    if not line and D.Locale then
+        line = ns.PickTemplatedLine(D.Locale, ctx)
+    end
+
+    return line or "Tell the Spirit Healer I will be right along—just catching my breath on the ground first.", "death"
+end
+
+-- Map 100+ WoW slash emote tokens to our 25 curated buckets in Data_Emotes.lua
+ns.EMOTE_BUCKET_MAP = {
+    FLIRT = "FLIRT",
+    DANCE = "DANCE",
+    SLEEP = "SLEEP", LAY = "SLEEP", LAYDOWN = "SLEEP", YAWN = "SLEEP", TIRED = "SLEEP",
+    SILLY = "JOKE", JOKE = "JOKE",
+    WAVE = "WAVE", HELLO = "WAVE", HI = "WAVE", GREET = "WAVE", HAIL = "WAVE", WELCOME = "WAVE",
+    BYE = "BYE", FAREWELL = "BYE",
+    CHEER = "CHEER", APPLAUD = "CHEER", CLAP = "CHEER", CONGRATULATE = "CHEER", GRATS = "CHEER", VICTORY = "CHEER", BRAVO = "CHEER", PRAISE = "CHEER",
+    LAUGH = "LAUGH", LOL = "LAUGH", GIGGLE = "LAUGH", CHUCKLE = "LAUGH", CACKLE = "LAUGH", SNICKER = "LAUGH", GUFFAW = "LAUGH", ROFL = "LAUGH",
+    THANK = "THANK", THANKS = "THANK", TY = "THANK",
+    BOW = "BOW", CURTSEY = "BOW", KNEEL = "BOW", SALUTE = "BOW",
+    HUG = "HUG", CUDDLE = "HUG", COMFORT = "HUG", PAT = "HUG", PET = "HUG", SOOTHE = "HUG", LOVE = "HUG",
+    KISS = "KISS", BLOW = "KISS", WINK = "KISS", BLUSH = "KISS", SHY = "KISS", SEXY = "KISS",
+    CRY = "CRY", SOB = "CRY", WEEP = "CRY", MOURN = "CRY", SIGH = "CRY", SAD = "CRY", PITY = "CRY", VIOLIN = "CRY",
+    FLEX = "FLEX", STRONG = "FLEX", ROAR = "FLEX", GROWL = "FLEX",
+    TAUNT = "TAUNT", CHICKEN = "TAUNT", RUDE = "TAUNT", MOCK = "TAUNT", INSULT = "TAUNT", SPIT = "TAUNT", THREATEN = "TAUNT", GLARE = "TAUNT", SCOWL = "TAUNT", ANGRY = "TAUNT", MAD = "TAUNT", SLAP = "TAUNT", RASPBERRY = "TAUNT",
+    POKE = "POKE", BONK = "POKE", TICKLE = "POKE", TEASE = "POKE", PINCH = "POKE", TAP = "POKE", BOOP = "POKE",
+    SORRY = "SORRY", APOLOGIZE = "SORRY", BEG = "SORRY", GROVEL = "SORRY", PLEAD = "SORRY", COWER = "SORRY", FEAR = "SORRY", SHIVER = "SORRY",
+    PRAY = "PRAY", BLESS = "PRAY", MEDITATE = "PRAY",
+    SMILE = "SMILE", GRIN = "SMILE", SMIRK = "SMILE", HAPPY = "SMILE", NOD = "SMILE", AGREE = "SMILE",
+    PONDER = "PONDER", THINK = "PONDER", CURIOUS = "PONDER", SHRUG = "PONDER", CONFUSED = "PONDER", BOGGLE = "PONDER", HUH = "PONDER", SCRATCH = "PONDER",
+    TOAST = "TOAST", DRUNK = "TOAST", BURP = "TOAST", HUNGRY = "TOAST", THIRSTY = "TOAST",
+    POINT = "POINT", BECKON = "POINT", FOLLOWME = "POINT", CHARGE = "POINT", ATTACKTARGET = "POINT", INCOMING = "POINT", FLEE = "POINT", WAIT = "POINT", READY = "POINT", OPENFIRE = "POINT",
+    TRAIN = "TRAIN", MOO = "TRAIN", BARK = "TRAIN", PURR = "TRAIN", MEOW = "TRAIN",
+    NO = "NO", DISAGREE = "NO", SHAKE = "NO", FROWN = "NO", BORED = "NO", EYEBROW = "NO", EYEROLL = "NO", STARE = "NO", GLOWER = "NO",
+    GASP = "SURPRISE", SURPRISED = "SURPRISE", AMAZE = "SURPRISE", AWE = "SURPRISE", WHISTLE = "SURPRISE", GOLFCLAP = "SURPRISE",
+}
+
+local EMOTE_ALL_BUCKETS = {
+    "FLIRT", "DANCE", "SLEEP", "JOKE", "WAVE", "BYE", "CHEER", "LAUGH", "THANK", "BOW",
+    "HUG", "KISS", "CRY", "FLEX", "TAUNT", "POKE", "SORRY", "PRAY", "SMILE", "PONDER",
+    "TOAST", "POINT", "TRAIN", "NO", "SURPRISE",
+}
+
+-- Social Emote RP quip generator (Solo vs Targeted {emoteTarget}!)
+function ns.GenerateEmoteLine(emoteToken, targetOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+    local bucket = emoteToken and ns.EMOTE_BUCKET_MAP[tostring(emoteToken):upper()] or nil
+    if not bucket then
+        if ns.EmoteQuips and emoteToken and ns.EmoteQuips[tostring(emoteToken):upper()] then
+            bucket = tostring(emoteToken):upper()
+        else
+            bucket = EMOTE_ALL_BUCKETS[math.random(1, #EMOTE_ALL_BUCKETS)]
+        end
+    end
+
+    local tgt = (targetOverride ~= nil) and targetOverride or ""
+    if tgt == "" and UnitExists and UnitExists("target") and not (UnitIsUnit and UnitIsUnit("target", "player")) then
+        local nm = UnitName and UnitName("target")
+        if nm and not ns.IsSecret(nm) and type(nm) == "string" then
+            tgt = nm:gsub("%-.*$", "")
+        end
+    end
+
+    ctx.raw.emoteTarget = tgt
+    ctx.tokens.emoteTarget = tgt
+    ns.lastEmoteContext = { bucket = bucket, target = tgt }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("emotes", ctx)
+        if cLine then return cLine, "emotes" end
+    end
+
+    local E = ns.EmoteQuips and ns.EmoteQuips[bucket]
+    if not E then
+        return ns.ApplyAttitudeTone("A lively moment along the roads of Azeroth!", att), "emotes"
+    end
+
+    local line
+    if tgt ~= "" and E.Target then
+        line = ns.PickTemplatedLine(E.Target, ctx)
+    end
+    if not line and E.Solo then
+        line = ns.PickTemplatedLine(E.Solo, ctx)
+    end
+    return ns.ApplyAttitudeTone(line or "A lively moment along the roads of Azeroth!", att), "emotes"
+end
+
+-- Can't Gather Yet (Herbalism / Mining / Skinning / Lockpicking skill too low!) RP quip generator
+function ns.GenerateGatherFailLine(skillOverride, rankOverride, targetOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    local reqSkill = (skillOverride and skillOverride ~= "") and skillOverride or "Herbalism"
+    local reqRank = ns.SafeNum(rankOverride, 0)
+    local gatherTarget = (targetOverride and targetOverride ~= "") and targetOverride or ""
+
+    ctx.raw.reqSkill = reqSkill
+    ctx.tokens.reqSkill = reqSkill
+    ctx.raw.reqRank = reqRank
+    ctx.tokens.reqRank = tostring(reqRank > 0 and reqRank or 100)
+    ctx.raw.gatherTarget = gatherTarget
+    ctx.tokens.gatherTarget = gatherTarget
+    ns.lastGatherFailContext = { skill = reqSkill, rank = reqRank, target = gatherTarget }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("gatherfail", ctx)
+        if cLine then return cLine, "gatherfail" end
+    end
+
+    local G = ns.GatherFailQuips
+    if not G then
+        return ns.ApplyAttitudeTone(string.format("Not quite skilled enough for that yet—need more practice in %s!", reqSkill), att), "gatherfail"
+    end
+
+    if att ~= "NEUTRAL" and G.Attitude and G.Attitude[att] and math.random() < 0.45 then
+        local aLine = ns.PickTemplatedLine(G.Attitude[att], ctx)
+        if aLine then return aLine, "gatherfail" end
+    end
+
+    local cat = ns.ResolveSkillCategory(reqSkill)
+    local pool = G[cat] or G.General
+    local line = ns.PickTemplatedLine(pool, ctx) or ns.PickTemplatedLine(G.General, ctx)
+    return ns.ApplyAttitudeTone(line or string.format("Not quite skilled enough for that yet—need more practice in %s!", reqSkill), att), "gatherfail"
+end
+
+-- Quest Progress (Slaying mob or Collecting item — item/mob-aware + progress-to-date!) RP quip generator
+function ns.GenerateQuestProgressLine(kind, targetName, cur, max)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    local qKind = (kind == "slay" or kind == "collect") and kind or "slay"
+    local qTarget = (targetName and targetName ~= "") and targetName or "roadside nuisance"
+    local qCur = ns.SafeNum(cur, 1)
+    local qMax = math.max(qCur, ns.SafeNum(max, 8))
+    local qLeft = math.max(0, qMax - qCur)
+    local qProg = string.format("%d/%d", qCur, qMax)
+
+    ctx.raw.questTarget = qTarget
+    ctx.tokens.questTarget = qTarget
+    ctx.raw.questCur = qCur
+    ctx.tokens.questCur = tostring(qCur)
+    ctx.raw.questMax = qMax
+    ctx.tokens.questMax = tostring(qMax)
+    ctx.raw.questLeft = qLeft
+    ctx.tokens.questLeft = tostring(qLeft)
+    ctx.raw.questProgress = qProg
+    ctx.tokens.questProgress = qProg
+    ns.lastQuestProgContext = { kind = qKind, target = qTarget, cur = qCur, max = qMax, left = qLeft, progress = qProg }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("questprog", ctx)
+        if cLine then return cLine, "questprog" end
+    end
+
+    local Q = ns.QuestProgressQuips
+    if not Q then
+        return ns.ApplyAttitudeTone(string.format("Steady progress on %s (%s)!", qTarget, qProg), att), "questprog"
+    end
+
+    local isDone = (qCur >= qMax)
+    if not isDone and att ~= "NEUTRAL" and Q.Attitude and Q.Attitude[att] and math.random() < 0.40 then
+        local aLine = ns.PickTemplatedLine(Q.Attitude[att], ctx)
+        if aLine then return aLine, "questprog" end
+    end
+
+    local pool
+    if qKind == "slay" then
+        pool = isDone and Q.SlayComplete or Q.Slay
+    else
+        pool = isDone and Q.CollectComplete or Q.Collect
+    end
+    local line = ns.PickTemplatedLine(pool, ctx)
+    return ns.ApplyAttitudeTone(line or string.format("Steady progress on %s (%s)!", qTarget, qProg), att), "questprog"
+end
+
+-- Quest Ready to Turn In ({questTitle}, destination {questTurnIn}!) RP quip generator
+function ns.GenerateQuestReadyLine(questTitle, turnInDest)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    local qTitle = (questTitle and questTitle ~= "") and questTitle or "our latest errand"
+    local qDest = (turnInDest and turnInDest ~= "") and turnInDest or ""
+
+    ctx.raw.questTitle = qTitle
+    ctx.tokens.questTitle = qTitle
+    ctx.raw.questTurnIn = qDest
+    ctx.tokens.questTurnIn = qDest
+    ns.lastQuestReadyContext = { title = qTitle, dest = qDest }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("questready", ctx)
+        if cLine then return cLine, "questready" end
+    end
+
+    local QR = ns.QuestReadyQuips
+    if not QR then
+        return ns.ApplyAttitudeTone(string.format("That wraps up '%s'—time to turn it in!", qTitle), att), "questready"
+    end
+
+    if att ~= "NEUTRAL" and QR.Attitude and QR.Attitude[att] and math.random() < 0.45 then
+        local aLine = ns.PickTemplatedLine(QR.Attitude[att], ctx)
+        if aLine then return aLine, "questready" end
+    end
+
+    local line
+    if qDest ~= "" and QR.WithDest then
+        line = ns.PickTemplatedLine(QR.WithDest, ctx)
+    end
+    if not line and QR.General then
+        line = ns.PickTemplatedLine(QR.General, ctx)
+    end
+    return ns.ApplyAttitudeTone(line or string.format("That wraps up '%s'—time to turn it in!", qTitle), att), "questready"
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -2177,6 +2561,7 @@ function ns.GenerateAttitudePreview()
             local sampleBuffs = { "Blessing of Kings", "Arcane Intellect", "Power Word: Fortitude", "Mark of the Wild", "Thorns" }
             return ns.GenerateRandoBuffLine(sampleBuffs[math.random(1, #sampleBuffs)])
         end },
+        { mode = "death",       fn = function() return ns.GenerateDeathLine("Defias Pillager", "combat") end },
         { mode = "food",        fn = function() return ns.GenerateFoodLine() end },
         { mode = "eat",         fn = function() return ns.GenerateEatDrinkLine("eat") end },
         { mode = "drink",       fn = function() return ns.GenerateEatDrinkLine("drink") end },
@@ -2367,10 +2752,29 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.PartyQuips)
     total = total + countTbl(ns.PartyHealQuips)
     total = total + countTbl(ns.RandoBuffQuips)
+    total = total + countTbl(ns.DeathQuips)
+    total = total + countTbl(ns.EmoteQuips)
+    total = total + countTbl(ns.GatherFailQuips)
+    total = total + countTbl(ns.QuestProgressQuips)
+    total = total + countTbl(ns.QuestReadyQuips)
+    total = total + countTbl(ns.AtmosphereQuips)
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
     end
     return total
+end
+
+-- Safe career stat reset that preserves the character's Attitude and Custom Quips!
+function ns.ResetCurrentCharStats()
+    local db = ns.EnsureDB()
+    local key = ns.GetCharKey()
+    local old = db.chars[key]
+    local fresh = ns.NewCareerRecord()
+    if type(old) == "table" then
+        fresh.attitude = old.attitude
+        fresh.customQuips = old.customQuips
+    end
+    db.chars[key] = fresh
 end
 
 -- Slash command `/quippy`: opens the WoW-style Quippy Options panel
@@ -2403,7 +2807,10 @@ SlashCmdList["QUIP"] = function(msg)
         -- Context-aware plain `/quip`: Flight -> Sleeping Bag -> Transport Hub/Ride -> Moving/Travel -> Default (Custom or Random)
         local tState = ns.GetTravelState()
         local inBag = ns.IsInSleepingBag and ns.IsInSleepingBag() or false
-        local trKind, trHub = ns.GetCurrentTransportState and ns.GetCurrentTransportState() or nil, nil
+        local trKind, trHub
+        if ns.GetCurrentTransportState then
+            trKind, trHub = ns.GetCurrentTransportState()
+        end
         if tState == "flight" then
             local line = ns.GenerateFlightLine()
             ns.SpeakLine(line, true, "flight")
@@ -2496,6 +2903,42 @@ SlashCmdList["QUIP"] = function(msg)
         local buffArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
         local line = ns.GenerateRandoBuffLine(buffArg ~= "" and buffArg or "Blessing of Kings")
         ns.SpeakLine(line, true, "randobuff")
+    elseif cmd == "death" or cmd == "died" or cmd == "die" or cmd == "rip" then
+        local dArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local dLow = dArg:lower()
+        local killerArg, causeArg = "", "combat"
+        if dLow == "fall" or dLow == "falling" then
+            causeArg = "fall"
+        elseif dLow == "drown" or dLow == "drowning" then
+            causeArg = "drown"
+        elseif dArg ~= "" then
+            killerArg = dArg
+        end
+        local line = ns.GenerateDeathLine(killerArg, causeArg)
+        ns.SpeakLine(line, true, "death")
+    elseif cmd == "emote" or cmd == "flirt" or cmd == "dance" then
+        local emTok, tgtArg
+        if cmd == "emote" then
+            emTok, tgtArg = (arg or ""):match("^(%S+)%s*(.*)$")
+        else
+            emTok = cmd
+            tgtArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        end
+        local line = ns.GenerateEmoteLine(emTok, (tgtArg and tgtArg ~= "") and tgtArg or nil)
+        ns.SpeakLine(line, true, "emotes")
+    elseif cmd == "gatherfail" or cmd == "toohigh" then
+        local sk, rk, nd = (arg or ""):match("^(%S+)%s*(%d*)%s*(.*)$")
+        local line = ns.GenerateGatherFailLine(sk ~= "" and sk or "Herbalism", tonumber(rk) or 125, nd ~= "" and nd or nil)
+        ns.SpeakLine(line, true, "gatherfail")
+    elseif cmd == "questprog" or cmd == "qprog" then
+        local line = ns.GenerateQuestProgressLine("collect", (arg and arg ~= "") and arg or "Goretusk Snout", 4, 8)
+        ns.SpeakLine(line, true, "questprog")
+    elseif cmd == "questready" or cmd == "qready" or cmd == "turnin" then
+        local qT, qD = (arg or ""):match("^([^|]+)|?(.*)$")
+        qT = (qT and qT ~= "") and qT:gsub("^%s*(.-)%s*$", "%1") or "The Defias Brotherhood"
+        qD = (qD and qD ~= "") and qD:gsub("^%s*(.-)%s*$", "%1") or "Marshal Dughan in Goldshire"
+        local line = ns.GenerateQuestReadyLine(qT, qD)
+        ns.SpeakLine(line, true, "questready")
     elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
         local line = ns.GenerateCannibalizeLine()
         ns.SpeakLine(line, true, "cannibalize")
@@ -2578,9 +3021,8 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "stats" or cmd == "career" then
         ns.PrintCareerSummary()
     elseif cmd == "resetstats" then
-        local key = ns.GetCharKey()
-        db.chars[key] = ns.NewCareerRecord()
-        ns.Print("Career stats reset to 0 for this character.")
+        ns.ResetCurrentCharStats()
+        ns.Print("Career stats reset to 0 for this character (Attitude & Custom Quips preserved).")
     elseif cmd == "count" then
         ns.Print("Total speech lines packed in addon: |cffffffff" .. ns.CountTotalLines() .. "|r")
     elseif cmd == "toggle" then
@@ -2606,7 +3048,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("Commands:")
         ns.Print("  /quip               - Generate an arbitrary quip from any pool")
         ns.Print("  /quippy             - Open the Quippy Options panel")
-        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|cannibalize|skill <name> <rank>|ding <lvl>")
+        ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|death [killer|fall|drown]|cannibalize|skill <name> <rank>|ding <lvl>")
         ns.Print("  /quip attitude [auto|human|dwarf|nightelf|gnome|skyborne|orc|undead|tauren|troll|neutral] - Open Attitude pane or switch voice")
         ns.Print("  /quip feedback [note] - Save feedback in-game (empty opens feedback box)")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")

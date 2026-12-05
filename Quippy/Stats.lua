@@ -531,6 +531,19 @@ function ns.BuildSpeechContext()
         healSpell = (ns.lastPartyHeal and ns.lastPartyHeal.spell) or "",
         buffName = (ns.lastRandoBuff and ns.lastRandoBuff.buff) or "",
         bufferName = (ns.lastRandoBuff and ns.lastRandoBuff.buffer) or "",
+        killer = (ns.lastDeathContext and ns.lastDeathContext.killer) or "",
+        deathCause = (ns.lastDeathContext and ns.lastDeathContext.cause) or "",
+        emoteTarget = (ns.lastEmoteContext and ns.lastEmoteContext.target) or "",
+        reqSkill = (ns.lastGatherFailContext and ns.lastGatherFailContext.skill) or "",
+        reqRank = (ns.lastGatherFailContext and ns.lastGatherFailContext.rank) or 0,
+        gatherTarget = (ns.lastGatherFailContext and ns.lastGatherFailContext.target) or "",
+        questTarget = (ns.lastQuestProgContext and ns.lastQuestProgContext.target) or "",
+        questCur = (ns.lastQuestProgContext and ns.lastQuestProgContext.cur) or 0,
+        questMax = (ns.lastQuestProgContext and ns.lastQuestProgContext.max) or 0,
+        questLeft = (ns.lastQuestProgContext and ns.lastQuestProgContext.left) or 0,
+        questProgress = (ns.lastQuestProgContext and ns.lastQuestProgContext.progress) or "",
+        questTitle = (ns.lastQuestReadyContext and ns.lastQuestReadyContext.title) or "",
+        questTurnIn = (ns.lastQuestReadyContext and ns.lastQuestReadyContext.dest) or "",
         healsReceived = stats.partyHealsReceived or 0,
         randoBuffs = stats.randoBuffsReceived or 0,
         jumps = stats.jumps or 0,
@@ -566,6 +579,19 @@ function ns.BuildSpeechContext()
         healSpell = (ns.lastPartyHeal and ns.lastPartyHeal.spell) or "",
         buffName = (ns.lastRandoBuff and ns.lastRandoBuff.buff) or "",
         bufferName = (ns.lastRandoBuff and ns.lastRandoBuff.buffer) or "",
+        killer = (ns.lastDeathContext and ns.lastDeathContext.killer) or "",
+        deathCause = (ns.lastDeathContext and ns.lastDeathContext.cause) or "",
+        emoteTarget = (ns.lastEmoteContext and ns.lastEmoteContext.target) or "",
+        reqSkill = (ns.lastGatherFailContext and ns.lastGatherFailContext.skill) or "",
+        reqRank = tostring((ns.lastGatherFailContext and ns.lastGatherFailContext.rank) or 0),
+        gatherTarget = (ns.lastGatherFailContext and ns.lastGatherFailContext.target) or "",
+        questTarget = (ns.lastQuestProgContext and ns.lastQuestProgContext.target) or "",
+        questCur = tostring((ns.lastQuestProgContext and ns.lastQuestProgContext.cur) or 0),
+        questMax = tostring((ns.lastQuestProgContext and ns.lastQuestProgContext.max) or 0),
+        questLeft = tostring((ns.lastQuestProgContext and ns.lastQuestProgContext.left) or 0),
+        questProgress = (ns.lastQuestProgContext and ns.lastQuestProgContext.progress) or "",
+        questTitle = (ns.lastQuestReadyContext and ns.lastQuestReadyContext.title) or "",
+        questTurnIn = (ns.lastQuestReadyContext and ns.lastQuestReadyContext.dest) or "",
         healsReceived = ns.FormatNumber(raw.healsReceived),
         randoBuffs = ns.FormatNumber(raw.randoBuffs),
         dungeon = dungeonName,
@@ -960,9 +986,16 @@ local function isLikelyDrinkName(itemName, itemID)
         if spName == "drink" or spName:find("drink", 1, true) then
             return true
         end
+        if spName == "food" or spName:find("food", 1, true) then
+            return false
+        end
     end
     local low = (itemName or ""):lower()
-    for _, kw in ipairs({ "water", "milk", "juice", "nectar", "tea", "ale", "beer", "wine", "mead", "rum", "grogg", "cider", "brew", "dew", "drink", "coffee", "punch", "elixir", "lager", "stout", "brandy", "whiskey" }) do
+    -- Exclude cooked dishes (e.g. "Beer Basted Boar Ribs", "Rumsey Rum Cake") before drink keywords
+    for _, foodKw in ipairs({ "ribs", "roast", "steak", "stew", "soup", "pie", "bread", "cake", "chop", "sausage", "jerky", "cheese", "basted", "cooked", "grilled", "baked", "smoked", "spiced", "haunch", "shank", "flank", "fillet", "bisque", "omelet", "dumpling", "cookie", "muffin", "tart", "candy", "mushroom", "meat", "pork", "boar", "fish", "crab", "clam", "egg" }) do
+        if low:find(foodKw, 1, true) then return false end
+    end
+    for _, kw in ipairs({ "water", "milk", "juice", "nectar", "tea", "ale", "beer", "wine", "mead", "rum", "grogg", "cider", "brew", "dew", "drink", "coffee", "punch", "elixir", "lager", "stout", "brandy", "whiskey", "malt" }) do
         if low:find(kw, 1, true) then return true end
     end
     return false
@@ -1088,7 +1121,7 @@ end
 function ns.GetActiveFlightInfo(faction, fallbackFrom, zoneName)
     local onTaxi = UnitOnTaxi and (UnitOnTaxi("player") and true or false) or false
     local af = ns.activeFlight
-    if onTaxi or (af.startedAt > 0 and (time() - af.startedAt) <= 180 and af.to ~= "") then
+    if onTaxi or (af.startedAt > 0 and (time() - af.startedAt) <= 600 and af.to ~= "") then
         local fr = (af.from and af.from ~= "") and af.from or (fallbackFrom or "")
         local to = af.to or ""
         local m, mk = af.mount, af.mountKey
@@ -1135,7 +1168,7 @@ ns.RegisterEvent("TAXIMAP_OPENED", function()
         n = ok and ns.SafeNum(n, 0) or 0
         for i = 1, n do
             local okT, nType = pcall(TaxiNodeGetType, i)
-            if okT and nType == "CURRENT" then
+            if okT and not ns.IsSecret(nType) and nType == "CURRENT" then
                 cachedTaxiSlot = i
                 local okN, nName = pcall(TaxiNodeName, i)
                 if okN then

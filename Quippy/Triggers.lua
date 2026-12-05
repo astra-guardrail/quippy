@@ -169,6 +169,11 @@ local TRIGGER_LABELS = {
     innbind     = "New Inn Home",
     partyheal   = "Party Heal",
     randobuff   = "Stranger Buff",
+    death       = "Upon Death",
+    emotes      = "Social Emote",
+    gatherfail  = "Can't Gather Yet",
+    questprog   = "Quest Progress",
+    questready  = "Quest Turn-In",
     cannibalize = "Cannibalize",
 }
 
@@ -183,6 +188,11 @@ local SELECTABLE_TYPES = {
     { key = "innbind",     label = "New Inn Home" },
     { key = "partyheal",   label = "Party Heal" },
     { key = "randobuff",   label = "Stranger Buff" },
+    { key = "death",       label = "Upon Death" },
+    { key = "emotes",      label = "Social Emote" },
+    { key = "gatherfail",  label = "Can't Gather Yet" },
+    { key = "questprog",   label = "Quest Progress" },
+    { key = "questready",  label = "Quest Turn-In" },
     { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
     { key = "data",        label = "Career Story" },
@@ -246,6 +256,21 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "randobuff" then
         local bc = isReroll and ns.lastRandoBuffContext or nil
         return ns.GenerateRandoBuffLine(bc and bc.buff or nil, bc and bc.buffer or nil)
+    elseif mode == "death" then
+        local dc = isReroll and ns.lastDeathContext or nil
+        return ns.GenerateDeathLine(dc and dc.killer or "", dc and dc.cause or "combat")
+    elseif mode == "emotes" then
+        local ec = isReroll and ns.lastEmoteContext or nil
+        return ns.GenerateEmoteLine(ec and ec.bucket or nil, ec and ec.target or nil)
+    elseif mode == "gatherfail" then
+        local gc = isReroll and ns.lastGatherFailContext or nil
+        return ns.GenerateGatherFailLine(gc and gc.skill or nil, gc and gc.rank or nil, gc and gc.target or nil)
+    elseif mode == "questprog" then
+        local qc = isReroll and ns.lastQuestProgContext or nil
+        return ns.GenerateQuestProgressLine(qc and qc.kind or "collect", qc and qc.target or nil, qc and qc.cur or 4, qc and qc.max or 8)
+    elseif mode == "questready" then
+        local qr = isReroll and ns.lastQuestReadyContext or nil
+        return ns.GenerateQuestReadyLine(qr and qr.title or nil, qr and qr.dest or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -272,18 +297,48 @@ local function applySecureMacro(btn, line)
     local db = ns.EnsureDB()
     local ch = (db.settings and db.settings.channel) or "SAY"
     local clean = sanitizeChatLine(line)
+    local isDead = UnitIsDeadOrGhost and (UnitIsDeadOrGhost("player") and true or false) or false
+
+    -- WoW blocks /s and /e while dead: use /ra or /p in a group, or local echo when solo
+    if isDead and (ch == "SAY" or ch == "EMOTE") then
+        if IsInRaid and IsInRaid() then
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("macrotext", "/ra " .. clean)
+            btn.deadEchoMode = false
+            if btn.label then btn.label:SetText("Raid") end
+            return
+        elseif IsInGroup and IsInGroup() then
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("macrotext", "/p " .. clean)
+            btn.deadEchoMode = false
+            if btn.label then btn.label:SetText("Party") end
+            return
+        else
+            btn:SetAttribute("type", nil)
+            btn:SetAttribute("macrotext", nil)
+            btn.deadEchoMode = true
+            if btn.label then btn.label:SetText("Echo") end
+            return
+        end
+    end
+
+    btn.deadEchoMode = false
     if ch == "SAY" then
         btn:SetAttribute("type", "macro")
         btn:SetAttribute("macrotext", "/s " .. clean)
+        if btn.label then btn.label:SetText("Say") end
     elseif ch == "EMOTE" then
         btn:SetAttribute("type", "macro")
         btn:SetAttribute("macrotext", "/e " .. clean)
+        if btn.label then btn.label:SetText("Emote") end
     elseif ch == "PARTY" then
         btn:SetAttribute("type", "macro")
         btn:SetAttribute("macrotext", "/p " .. clean)
+        if btn.label then btn.label:SetText("Party") end
     else
         btn:SetAttribute("type", nil)
         btn:SetAttribute("macrotext", nil)
+        if btn.label then btn.label:SetText("Print") end
     end
 end
 
@@ -592,10 +647,10 @@ local function ensureToastFrame()
     styleBtn(sayBtn, "Say", 78)
     sayBtn:RegisterForClicks("AnyDown", "AnyUp")
     sayBtn:SetAttribute("useOnKeyDown", false)
-    sayBtn:SetScript("PostClick", function(_, _, down)
+    sayBtn:SetScript("PostClick", function(self, _, down)
         if down then return end
         local db = ns.EnsureDB()
-        if db.settings and db.settings.channel == "SELF" and pendingLine then
+        if ((db.settings and db.settings.channel == "SELF") or self.deadEchoMode) and pendingLine then
             ns.Print('"' .. pendingLine .. '"')
         end
         dismissToast(f)
@@ -616,10 +671,10 @@ local function ensureToastFrame()
     end
     menuBtn:SetPoint("LEFT", sayBtn, "RIGHT", 4, 0)
 
-    -- Popup channel menu frame
+    -- Popup channel menu frame (opens UPWARD so it never clips off the bottom of the screen!)
     local menu = CreateFrame("Frame", "QuippyChannelMenu", f, "BackdropTemplate")
     menu:SetSize(134, #MENU_CHANNELS * 22 + 10)
-    menu:SetPoint("TOPLEFT", menuBtn, "BOTTOMLEFT", 0, -4)
+    menu:SetPoint("BOTTOMLEFT", menuBtn, "TOPLEFT", 0, 4)
     menu:SetFrameStrata("TOOLTIP")
     if menu.SetBackdrop then
         menu:SetBackdrop({
@@ -673,6 +728,15 @@ local function ensureToastFrame()
         end
     end)
 
+    -- Dynamic toast height helper so 3-4 line quips never overlap bottom buttons
+    local function resizeToastForText(frame)
+        if not frame or not frame.text or InCombatLockdown() then return end
+        local th = frame.text.GetStringHeight and frame.text:GetStringHeight() or 36
+        local h = math.max(98, math.min(186, math.ceil(th) + 64))
+        frame:SetHeight(h)
+    end
+    f.resizeForText = resizeToastForText
+
     -- 2. "Reroll" button (keeps the exact same trigger & context, retries to guarantee fresh copy!)
     local rerollBtn = mkBtn("Reroll", 72, function()
         if InCombatLockdown() then return end
@@ -685,20 +749,23 @@ local function ensureToastFrame()
         pendingLine = newLine
         ns.lastShownQuip = newLine
         f.text:SetText('"' .. newLine .. '"')
+        resizeToastForText(f)
         updateToastButtons(f, newLine)
         resetToastHideTimer(f)
     end)
     rerollBtn:SetPoint("LEFT", menuBtn, "RIGHT", 8, 0)
 
-    -- 2b. Trigger Type selector button + dropdown menu (switches active topic & rerolls immediately!)
+    -- 2b. Trigger Type selector button + compact 2-column UPWARD popup menu (never clips off-screen!)
     local typeBtn = CreateFrame("Button", "QuippyTypeMenuBtn", f, "BackdropTemplate")
     styleBtn(typeBtn, "Type: Random", 148)
     typeBtn:SetPoint("LEFT", rerollBtn, "RIGHT", 8, 0)
     f.typeBtn = typeBtn
 
+    local typeCols = 2
+    local typeRows = math.ceil(#SELECTABLE_TYPES / typeCols)
     local typeMenu = CreateFrame("Frame", "QuippyTypeMenu", f, "BackdropTemplate")
-    typeMenu:SetSize(156, #SELECTABLE_TYPES * 22 + 10)
-    typeMenu:SetPoint("TOPLEFT", typeBtn, "BOTTOMLEFT", 0, -4)
+    typeMenu:SetSize(308, typeRows * 22 + 10)
+    typeMenu:SetPoint("BOTTOMLEFT", typeBtn, "TOPLEFT", -40, 4)
     typeMenu:SetFrameStrata("TOOLTIP")
     if typeMenu.SetBackdrop then
         typeMenu:SetBackdrop({
@@ -714,9 +781,11 @@ local function ensureToastFrame()
 
     local typeMenuBtns = {}
     for i, tDef in ipairs(SELECTABLE_TYPES) do
+        local col = (i - 1) % typeCols
+        local row = math.floor((i - 1) / typeCols)
         local tb = CreateFrame("Button", "QuippyTypeBtn" .. i, typeMenu, "BackdropTemplate")
         tb:SetSize(146, 20)
-        tb:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 22)
+        tb:SetPoint("TOPLEFT", 5 + col * 152, -5 - row * 22)
         if tb.SetBackdrop then
             tb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
             tb:SetBackdropColor(0.14, 0.10, 0.06, 0.9)
@@ -746,7 +815,9 @@ local function ensureToastFrame()
             end
             local newLine = generateLineForMode(pendingMode)
             pendingLine = newLine
+            ns.lastShownQuip = newLine
             f.text:SetText('"' .. newLine .. '"')
+            resizeToastForText(f)
             updateToastButtons(f, newLine)
             typeMenu:Hide()
             resetToastHideTimer(f)
@@ -808,6 +879,7 @@ local function showToast(line, mode, triggerReason)
         end
     end
     f.text:SetText('"' .. line .. '"')
+    if f.resizeForText then f.resizeForText(f) end
     f.hideAfterCombat = false
     f:SetAlpha(1)
     if f.channelMenu then f.channelMenu:Hide() end
@@ -973,6 +1045,7 @@ end
 local function isOutdoorNonCityResting()
     local resting = IsResting and (IsResting() and true or false) or false
     if not resting then return false end
+    if IsIndoors and IsIndoors() then return false end
     local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
     local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
     local lowSub = subzone:lower()
@@ -1031,21 +1104,54 @@ if hooksecurefunc and type(SitStandOrDescendStart) == "function" then
     end)
 end
 
+local lastEmoteQuipAt = 0
+
 if hooksecurefunc and type(DoEmote) == "function" then
-    hooksecurefunc("DoEmote", function(emote)
+    hooksecurefunc("DoEmote", function(emote, targetArg)
         if ns.IsSecret(emote) or type(emote) ~= "string" then return end
         local up = emote:upper()
+        local handledByCampfire = false
         if SIT_OR_LIE_EMOTES[up] then
-            if not isPlayerStationaryUnmounted() then return end
-            isPlayerSeated = true
-            local label = (up == "SLEEP" or up == "LAY" or up == "LAYDOWN")
-                and "Lay down beside a campfire"
-                or "Sat down beside a campfire"
-            scheduleCampfireQuipIfSeated(label)
+            if isPlayerStationaryUnmounted() then
+                isPlayerSeated = true
+                local atFire = isAtCampfireRightNow()
+                if atFire then
+                    handledByCampfire = true
+                    local label = (up == "SLEEP" or up == "LAY" or up == "LAYDOWN")
+                        and "Lay down beside a campfire"
+                        or "Sat down beside a campfire"
+                    scheduleCampfireQuipIfSeated(label)
+                end
+            end
         elseif up == "STAND" then
             isPlayerSeated = false
             cancelCampfireSitTimer()
+            return
         end
+
+        -- Social Emote quip trigger (/flirt, /dance, /sleep, /wave, /cheer, /laugh, /hug, /bow, /taunt, etc.)
+        if handledByCampfire then return end
+        if not isTriggerEnabled("emotes") then return end
+        if InCombatLockdown() then return end
+        local bucket = ns.EMOTE_BUCKET_MAP and ns.EMOTE_BUCKET_MAP[up]
+        if not bucket then return end
+        local now = time()
+        if (now - lastEmoteQuipAt) < 10 then return end
+        lastEmoteQuipAt = now
+
+        local tgt = ""
+        if targetArg and not ns.IsSecret(targetArg) and type(targetArg) == "string" and targetArg ~= "" and targetArg ~= "none" then
+            tgt = targetArg:gsub("%-.*$", "")
+        elseif UnitExists and UnitExists("target") and not (UnitIsUnit and UnitIsUnit("target", "player")) then
+            local nm = UnitName and UnitName("target")
+            if nm and not ns.IsSecret(nm) and type(nm) == "string" then
+                tgt = nm:gsub("%-.*$", "")
+            end
+        end
+
+        local line = ns.GenerateEmoteLine(bucket, tgt)
+        local reason = "Emote /" .. up:lower() .. (tgt ~= "" and (" -> " .. tgt) or "")
+        ns.SpeakLine(line, false, "emotes", reason)
     end)
 end
 
@@ -1055,6 +1161,17 @@ ns.RegisterEvent("PLAYER_STARTED_MOVING", function()
 end)
 
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    isPlayerSeated = false
+    cancelCampfireSitTimer()
+end)
+
+ns.RegisterEvent("PLAYER_DEAD", function()
+    isPlayerSeated = false
+    cancelCampfireSitTimer()
+end)
+
+ns.RegisterEvent("UNIT_SPELLCAST_START", function(_, unit)
+    if ns.IsSecret(unit) or unit ~= "player" then return end
     isPlayerSeated = false
     cancelCampfireSitTimer()
 end)
@@ -1207,7 +1324,6 @@ local function onSkillUpTriggered(skillName, skillRank)
         pendingAfterCombatSkill = { name = skillName, rank = skillRank }
         return
     end
-    if not tryConsumeGlobalCooldown() then return end
 
     local function buildSkillReason()
         local unlock = ns.GetSkillUnlock(skillName, skillRank)
@@ -1222,16 +1338,18 @@ local function onSkillUpTriggered(skillName, skillRank)
         return r
     end
 
-    -- For Herbalism, wait 0.25s so CHAT_MSG_LOOT finishes recording the exact herb just picked
+    -- For Herbalism, wait 0.25s so CHAT_MSG_LOOT finishes recording the exact herb just picked (consume CD inside timer!)
     if skillName:lower() == "herbalism" then
         C_Timer.After(0.25, function()
             if InCombatLockdown() then return end
+            if not tryConsumeGlobalCooldown() then return end
             local line = ns.GenerateSkillUpLine(skillName, skillRank)
             ns.SpeakLine(line, false, "skillup", buildSkillReason())
         end)
         return
     end
 
+    if not tryConsumeGlobalCooldown() then return end
     local line = ns.GenerateSkillUpLine(skillName, skillRank)
     ns.SpeakLine(line, false, "skillup", buildSkillReason())
 end
@@ -1824,8 +1942,9 @@ local function captureClassicSellSlot(buyoutFallback)
     if type(GetAuctionSellItemInfo) ~= "function" then return end
     local ok, name, _, _, _, _, _, _, _, _, buyoutPrice = pcall(GetAuctionSellItemInfo)
     if ok and name and not ns.IsSecret(name) and type(name) == "string" and name ~= "" then
-        local price = (type(buyoutFallback) == "number" and buyoutFallback > 0) and buyoutFallback
-            or (type(buyoutPrice) == "number" and buyoutPrice > 0 and buyoutPrice) or 0
+        local fb = ns.SafeNum(buyoutFallback, 0)
+        local bp = ns.SafeNum(buyoutPrice, 0)
+        local price = (fb > 0) and fb or (bp > 0 and bp) or 0
         captureAuctionListing(name, price)
     end
 end
@@ -1837,14 +1956,16 @@ end)
 if hooksecurefunc then
     if type(PostAuction) == "function" then
         hooksecurefunc("PostAuction", function(minBid, buyoutPrice)
-            local p = (type(buyoutPrice) == "number" and buyoutPrice > 0) and buyoutPrice or minBid
-            captureClassicSellSlot(p)
+            local bp = ns.SafeNum(buyoutPrice, 0)
+            local mb = ns.SafeNum(minBid, 0)
+            captureClassicSellSlot(bp > 0 and bp or mb)
         end)
     end
     if type(StartAuction) == "function" then
         hooksecurefunc("StartAuction", function(minBid, buyoutPrice)
-            local p = (type(buyoutPrice) == "number" and buyoutPrice > 0) and buyoutPrice or minBid
-            captureClassicSellSlot(p)
+            local bp = ns.SafeNum(buyoutPrice, 0)
+            local mb = ns.SafeNum(minBid, 0)
+            captureClassicSellSlot(bp > 0 and bp or mb)
         end)
     end
     if C_AuctionHouse then
@@ -1855,8 +1976,9 @@ if hooksecurefunc then
                     local ok, n = pcall(C_Item.GetItemName, itemLocation)
                     if ok then nm = ns.SafeStr(n, "") end
                 end
-                local p = (type(buyout) == "number" and buyout > 0) and buyout or bid
-                captureAuctionListing(nm, p)
+                local bp = ns.SafeNum(buyout, 0)
+                local bd = ns.SafeNum(bid, 0)
+                captureAuctionListing(nm, bp > 0 and bp or bd)
             end)
         end
         if type(C_AuctionHouse.PostCommodity) == "function" then
@@ -2134,10 +2256,9 @@ local function onPartyHealDetected(healerName, spellName, kind)
     end
 
     if (now - lastPartyHealQuipAt) < 75 then return end
-    if not canTriggerAutoQuip() then return end
+    if not tryConsumeGlobalCooldown() then return end
 
     lastPartyHealQuipAt = now
-    lastAutoQuipAt = now
     local line = ns.GeneratePartyHealLine(healerName, spellName, kind or "direct")
     local reason = "Healed by party member " .. healerName
     if spellName and spellName ~= "" then
@@ -2236,18 +2357,65 @@ end
 ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", handleUnitSpellCast)
 ns.RegisterEvent("UNIT_SPELLCAST_CHANNEL_START", handleUnitSpellCast)
 
--- Mouseover / AoE party heal correlation via player HP jump right after a party healer cast
+-- Merged UNIT_HEALTH watcher (handles BOTH party-heal HP jump AND hostile-attacker/fall tracking BEFORE updating prevPlayerHP!)
+local lastHostileAttacker = { name = "", at = 0 }
+local lastFallingAt = 0
+
+local function recordHostileAttackerFromUnits()
+    local gt = GetTime and GetTime() or time()
+    for i = 1, 20 do
+        local np = "nameplate" .. i
+        if UnitExists and UnitExists(np) and UnitCanAttack and UnitCanAttack("player", np)
+            and not (UnitIsDead and UnitIsDead(np)) then
+            local npTgt = np .. "target"
+            if UnitExists(npTgt) and UnitIsUnit and UnitIsUnit(npTgt, "player") then
+                local nm = cleanUnitName(np)
+                if nm ~= "" then
+                    lastHostileAttacker = { name = nm, at = gt }
+                    return
+                end
+            end
+        end
+    end
+    if UnitExists and UnitExists("target") and UnitCanAttack and UnitCanAttack("player", "target")
+        and not (UnitIsDead and UnitIsDead("target")) then
+        local nm = cleanUnitName("target")
+        if nm ~= "" then
+            lastHostileAttacker = { name = nm, at = gt }
+            return
+        end
+    end
+    if IsInGroup and IsInGroup() then
+        for i = 1, 4 do
+            local pt = "party" .. i .. "target"
+            if UnitExists and UnitExists(pt) and UnitCanAttack and UnitCanAttack("player", pt)
+                and not (UnitIsDead and UnitIsDead(pt)) then
+                local nm = cleanUnitName(pt)
+                if nm ~= "" then
+                    lastHostileAttacker = { name = nm, at = gt }
+                    return
+                end
+            end
+        end
+    end
+end
+
 ns.RegisterEvent("UNIT_HEALTH", function(_, unit)
     if ns.IsSecret(unit) or unit ~= "player" then return end
     local hp = ns.SafeNum(UnitHealth and UnitHealth("player"), 0)
     local maxHP = ns.SafeNum(UnitHealthMax and UnitHealthMax("player"), 0)
+    local gt = GetTime and GetTime() or time()
+    if IsFalling and IsFalling() then
+        lastFallingAt = gt
+    end
     if prevPlayerMaxHP > 0 and hp > prevPlayerHP and (prevPlayerHP / prevPlayerMaxHP) < 0.96 then
-        local gt = GetTime and GetTime() or time()
         if recentPartyHealCast and (gt - recentPartyHealCast.at) <= 0.65
             and (gt - lastPlayerSpellCastAt) > 1.0
             and not wasEating and not wasDrinking then
             onPartyHealDetected(recentPartyHealCast.healer, recentPartyHealCast.spell, recentPartyHealCast.isHot and "hot" or "direct")
         end
+    elseif prevPlayerHP > 0 and hp < prevPlayerHP then
+        recordHostileAttackerFromUnits()
     end
     prevPlayerHP = hp
     prevPlayerMaxHP = maxHP
@@ -2369,6 +2537,403 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
             pendingRandoBuff = nil
             if (now - rb.at) <= 45 then
                 fireRandoBuffQuip(rb.buff, rb.buffer)
+            end
+        end
+    end)
+end)
+
+-- =========================================================================
+-- UPON-DEATH KILLER / FALL / DROWN DETECTOR (100% Taint & Secret Safe)
+-- =========================================================================
+
+local drownTimerActive = false
+local lastDeathQuipAt = 0
+local pendingDeathQuip = nil
+
+ns.RegisterEvent("PLAYER_REGEN_DISABLED", recordHostileAttackerFromUnits)
+
+ns.RegisterEvent("MIRROR_TIMER_START", function(_, timerName)
+    if ns.IsSecret(timerName) or type(timerName) ~= "string" then return end
+    local up = timerName:upper()
+    if up == "BREATH" or up == "FATIGUE" or up == "EXHAUSTION" then
+        drownTimerActive = true
+    end
+end)
+
+ns.RegisterEvent("MIRROR_TIMER_STOP", function(_, timerName)
+    if ns.IsSecret(timerName) or type(timerName) ~= "string" then return end
+    local up = timerName:upper()
+    if up == "BREATH" or up == "FATIGUE" or up == "EXHAUSTION" then
+        drownTimerActive = false
+    end
+end)
+
+local function deliverDeathQuip(killer, cause)
+    if not isTriggerEnabled("death") then return end
+    if InCombatLockdown() then
+        pendingDeathQuip = { killer = killer, cause = cause, at = time() }
+        return
+    end
+    local now = time()
+    if (now - lastDeathQuipAt) < 10 then return end
+    lastDeathQuipAt = now
+    lastAutoQuipAt = now
+
+    local line = ns.GenerateDeathLine(killer, cause)
+    local zone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+    if zone == "" then zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "Azeroth") end
+    local reason
+    if cause == "fall" then
+        reason = "Fell to your death in " .. zone
+    elseif cause == "drown" then
+        reason = "Drowned in " .. zone
+    elseif killer and killer ~= "" then
+        reason = "Slain by " .. killer .. " in " .. zone
+    else
+        reason = "Fell in " .. zone
+    end
+    ns.SpeakLine(line, false, "death", reason)
+end
+
+ns.RegisterEvent("PLAYER_DEAD", function()
+    if not isTriggerEnabled("death") then return end
+    local gt = GetTime and GetTime() or time()
+    local isFallingNow = IsFalling and (IsFalling() and true or false) or false
+    local isSwimmingNow = IsSwimming and (IsSwimming() and true or false) or false
+
+    local recentHostile = (lastHostileAttacker.name ~= "" and (gt - lastHostileAttacker.at) <= 12.0)
+    local cause = "combat"
+    local killer = ""
+
+    if isFallingNow or ((gt - lastFallingAt) <= 1.8 and not (recentHostile and (gt - lastHostileAttacker.at) <= 2.0)) then
+        cause = "fall"
+    elseif isSwimmingNow and (drownTimerActive or not recentHostile) then
+        cause = "drown"
+    elseif recentHostile then
+        cause = "combat"
+        killer = lastHostileAttacker.name
+    end
+
+    -- Wait briefly for combat lockdown to clear upon death before showing the toast
+    C_Timer.After(0.6, function()
+        deliverDeathQuip(killer, cause)
+    end)
+end)
+
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if not pendingDeathQuip then return end
+    local pd = pendingDeathQuip
+    pendingDeathQuip = nil
+    if (time() - pd.at) <= 20 then
+        C_Timer.After(0.3, function()
+            deliverDeathQuip(pd.killer, pd.cause)
+        end)
+    end
+end)
+
+-- Restore Say (/s) button immediately if the player revives while a death toast is still visible
+local function refreshToastOnRevive()
+    if toastFrame and toastFrame:IsShown() and pendingLine and not InCombatLockdown() then
+        updateToastButtons(toastFrame, pendingLine)
+    end
+end
+ns.RegisterEvent("PLAYER_ALIVE", refreshToastOnRevive)
+ns.RegisterEvent("PLAYER_UNGHOST", refreshToastOnRevive)
+
+-- =========================================================================
+-- CAN'T GATHER YET DETECTOR (Herbalism / Mining / Skinning / Lockpicking)
+-- =========================================================================
+
+local GATHER_FAIL_SKILLS = {
+    herbalism = "Herbalism",
+    mining = "Mining",
+    skinning = "Skinning",
+    lockpicking = "Lockpicking",
+    fishing = "Fishing",
+}
+
+local lastGatherFailQuipAt = 0
+
+local function detectGatherTargetName(skillName)
+    local low = (skillName or ""):lower()
+    if low == "skinning" then
+        local nm = cleanUnitName("mouseover")
+        if nm == "" then nm = cleanUnitName("target") end
+        if nm ~= "" then return nm end
+    end
+    if GameTooltipTextLeft1 and GameTooltipTextLeft1.GetText then
+        local ok, txt = pcall(GameTooltipTextLeft1.GetText, GameTooltipTextLeft1)
+        if ok and txt and not ns.IsSecret(txt) and type(txt) == "string" and txt ~= "" and #txt <= 48 then
+            return txt
+        end
+    end
+    return ""
+end
+
+ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, _, msg)
+    if ns.IsSecret(msg) or type(msg) ~= "string" or msg == "" then return end
+    if not isTriggerEnabled("gatherfail") then return end
+    if InCombatLockdown() then return end
+
+    local reqSkill, reqRankStr = msg:match("[Rr]equires%s+([%a%s]-)%s*%((%d+)%)")
+    if not reqSkill then
+        reqSkill = msg:match("Your skill in ([%a%s]-) is not high enough")
+    end
+    if not reqSkill then return end
+
+    reqSkill = reqSkill:gsub("^%s*(.-)%s*$", "%1")
+    local canonical = GATHER_FAIL_SKILLS[reqSkill:lower()]
+    if not canonical then return end
+
+    local now = time()
+    if (now - lastGatherFailQuipAt) < 45 then return end
+    lastGatherFailQuipAt = now
+    lastAutoQuipAt = now
+
+    local rankNum = tonumber(reqRankStr) or 0
+    local nodeName = detectGatherTargetName(canonical)
+    local line = ns.GenerateGatherFailLine(canonical, rankNum, nodeName)
+    local reason = string.format("Skill too low: Requires %s (%s)", canonical, rankNum > 0 and tostring(rankNum) or "higher")
+    if nodeName ~= "" then
+        reason = reason .. " — " .. nodeName
+    end
+    ns.SpeakLine(line, false, "gatherfail", reason)
+end)
+
+-- =========================================================================
+-- QUEST PROGRESS (SLAYING & COLLECTION) + QUEST READY TO TURN IN DETECTORS
+-- =========================================================================
+
+local lastQuestProgQuipAt = 0
+local lastQuestReadyQuipAt = 0
+local pendingQuestProg = nil
+local pendingQuestReady = nil
+local knownQuestComplete = {}
+local questWarmupUntil = 0
+
+local function parseTurnInDestination(compText)
+    if not compText or type(compText) ~= "string" or compText == "" then return "" end
+    local clean = compText:gsub("[\r\n]+", " "):gsub("%s+", " ")
+    local patterns = {
+        "[Rr]eturn to ([^%.!?;]+)",
+        "[Bb]ring .- to ([^%.!?;]+)",
+        "[Dd]eliver .- to ([^%.!?;]+)",
+        "[Ss]peak with ([^%.!?;]+)",
+        "[Ss]peak to ([^%.!?;]+)",
+        "[Rr]eport back to ([^%.!?;]+)",
+        "[Rr]eport to ([^%.!?;]+)",
+        "[Tt]alk to ([^%.!?;]+)",
+        "[Tt]ake .- to ([^%.!?;]+)",
+        "[Gg]ive .- to ([^%.!?;]+)",
+    }
+    for _, pat in ipairs(patterns) do
+        local dest = clean:match(pat)
+        if dest and dest ~= "" then
+            dest = dest:gsub("^%s*(.-)%s*$", "%1")
+            dest = dest:gsub("%s+for your reward.*$", ""):gsub("%s+to claim.*$", ""):gsub("%s+when you.*$", "")
+            if #dest >= 3 and #dest <= 54 then
+                return dest
+            end
+        end
+    end
+    return ""
+end
+
+local function scanQuestLogEntries()
+    local entries = {}
+    if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+        local okN, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+        n = okN and ns.SafeNum(n, 0) or 0
+        for i = 1, n do
+            local okI, info = pcall(C_QuestLog.GetInfo, i)
+            if okI and info and not ns.IsSecret(info) and not info.isHeader and not info.isHidden then
+                local qID = ns.SafeNum(info.questID, 0)
+                local title = ns.SafeStr(info.title, "")
+                if qID > 0 and title ~= "" then
+                    local isComp = false
+                    if C_QuestLog.IsComplete then
+                        local okC, c = pcall(C_QuestLog.IsComplete, qID)
+                        if okC and not ns.IsSecret(c) and c then isComp = true end
+                    end
+                    entries[#entries + 1] = { id = qID, index = i, title = title, complete = isComp }
+                end
+            end
+        end
+    elseif GetNumQuestLogEntries and GetQuestLogTitle then
+        local okN, n = pcall(GetNumQuestLogEntries)
+        n = okN and ns.SafeNum(n, 0) or 0
+        for i = 1, n do
+            local okT, title, _, _, isHeader, _, isComplete, _, questID = pcall(GetQuestLogTitle, i)
+            if okT and not isHeader and title and not ns.IsSecret(title) and type(title) == "string" and title ~= "" then
+                local qID = ns.SafeNum(questID, 0)
+                local key = (qID > 0) and qID or title
+                local comp = (not ns.IsSecret(isComplete)) and (isComplete == 1 or isComplete == true) or false
+                entries[#entries + 1] = { id = key, index = i, title = title, complete = comp }
+            end
+        end
+    end
+    return entries
+end
+
+local function lookupQuestTurnInDest(entry)
+    -- 1. Modern next-waypoint text if available
+    if C_QuestLog and C_QuestLog.GetNextWaypointText and type(entry.id) == "number" and entry.id > 0 then
+        local okW, wp = pcall(C_QuestLog.GetNextWaypointText, entry.id)
+        if okW and wp and not ns.IsSecret(wp) and type(wp) == "string" and wp ~= "" and #wp <= 54 then
+            return wp
+        end
+    end
+    -- 2. Classic / Forever completion text ("Return to Marshal Dughan in Goldshire.")
+    if GetQuestLogCompletionText and entry.index then
+        local okC, compText = pcall(GetQuestLogCompletionText, entry.index)
+        if okC and compText and not ns.IsSecret(compText) and type(compText) == "string" and compText ~= "" then
+            local dest = parseTurnInDestination(compText)
+            if dest ~= "" then return dest end
+        end
+    end
+    return ""
+end
+
+local function fireQuestReadyQuip(title, dest)
+    if not isTriggerEnabled("questready") then return end
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        pendingQuestReady = { title = title, dest = dest, at = time() }
+        return
+    end
+    local now = time()
+    if (now - lastQuestReadyQuipAt) < 12 then return end
+    lastQuestReadyQuipAt = now
+    lastAutoQuipAt = now
+    pendingQuestProg = nil -- Quest Ready supersedes the final objective progress line!
+
+    local line = ns.GenerateQuestReadyLine(title, dest)
+    local reason = "Quest ready to turn in: " .. title
+    if dest and dest ~= "" then
+        reason = reason .. " -> " .. dest
+    end
+    ns.SpeakLine(line, false, "questready", reason)
+end
+
+local function snapshotQuestCompletion()
+    knownQuestComplete = {}
+    local entries = scanQuestLogEntries()
+    for _, e in ipairs(entries) do
+        knownQuestComplete[e.id] = e.complete
+    end
+end
+
+ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    questWarmupUntil = (GetTime and GetTime() or 0) + 4.0
+    snapshotQuestCompletion()
+end)
+
+ns.RegisterEvent("QUEST_LOG_UPDATE", function()
+    local gt = GetTime and GetTime() or time()
+    local entries = scanQuestLogEntries()
+    local newlyReady = nil
+    local nextMap = {}
+    for _, e in ipairs(entries) do
+        nextMap[e.id] = e.complete
+        if gt >= questWarmupUntil and e.complete and knownQuestComplete[e.id] == false and not newlyReady then
+            newlyReady = e
+        end
+    end
+    knownQuestComplete = nextMap
+
+    if newlyReady and isTriggerEnabled("questready") then
+        local dest = lookupQuestTurnInDest(newlyReady)
+        fireQuestReadyQuip(newlyReady.title, dest)
+    end
+end)
+
+-- Quest progress objective watcher (Slaying & Collection!)
+local function fireQuestProgressQuip(kind, targetName, cur, max)
+    if not isTriggerEnabled("questprog") then return end
+    local now = time()
+    -- Do not double-fire right after a Quest Ready to Turn In toast
+    if (now - lastQuestReadyQuipAt) < 8 then return end
+    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        pendingQuestProg = { kind = kind, target = targetName, cur = cur, max = max, at = now }
+        return
+    end
+    local isDone = (cur >= max)
+    if not isDone and (now - lastQuestProgQuipAt) < 45 then return end
+    if not isDone and not tryConsumeGlobalCooldown() then return end
+    lastQuestProgQuipAt = now
+    lastAutoQuipAt = now
+
+    local line = ns.GenerateQuestProgressLine(kind, targetName, cur, max)
+    local reason = string.format("Quest %s: %s (%d/%d)", (kind == "slay") and "Slaying" or "Collection", targetName, cur, max)
+    ns.SpeakLine(line, false, "questprog", reason)
+end
+
+ns.RegisterEvent("UI_INFO_MESSAGE", function(_, _, msg)
+    if ns.IsSecret(msg) or type(msg) ~= "string" or msg == "" then return end
+    if not isTriggerEnabled("questprog") then return end
+
+    local kind, targetName, curStr, maxStr
+    targetName, curStr, maxStr = msg:match("^(.+)%s+slain:%s*(%d+)%s*/%s*(%d+)")
+    if targetName then
+        kind = "slay"
+    else
+        targetName, curStr, maxStr = msg:match("^(.+):%s*(%d+)%s*/%s*(%d+)")
+        if targetName then
+            kind = "collect"
+        end
+    end
+    if not kind or not targetName then return end
+    targetName = targetName:gsub("^%s*(.-)%s*$", "%1")
+    local cur = tonumber(curStr) or 0
+    local max = tonumber(maxStr) or 0
+    if cur <= 0 or max <= 0 then return end
+
+    -- Smart anti-spam cadence: trigger on completion, first drop (for >=4 quests), halfway, or global CD ready
+    local isDone = (cur >= max)
+    local isHalfway = (max >= 4 and cur == math.floor(max / 2))
+    local isFirst = (max >= 4 and cur == 1)
+    local now = time()
+    local cd = (ns.EnsureDB().settings.globalCooldown) or 60
+    if not (isDone or isHalfway or isFirst or (now - lastAutoQuipAt) >= cd) then
+        return
+    end
+
+    -- Wait 0.45s on final objective so QUEST_LOG_UPDATE can fire Quest Ready to Turn In first!
+    if isDone then
+        C_Timer.After(0.45, function()
+            if (time() - lastQuestReadyQuipAt) < 5 or pendingQuestReady then return end
+            fireQuestProgressQuip(kind, targetName, cur, max)
+        end)
+        return
+    end
+
+    fireQuestProgressQuip(kind, targetName, cur, max)
+end)
+
+-- Deliver queued post-combat Quest Ready / Quest Progress once combat ends safely
+ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if not pendingQuestReady and not pendingQuestProg then return end
+    C_Timer.After(1.3, function()
+        if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
+        if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then
+            pendingQuestReady = nil
+            pendingQuestProg = nil
+            return
+        end
+        local now = time()
+        if pendingQuestReady then
+            local qr = pendingQuestReady
+            pendingQuestReady = nil
+            pendingQuestProg = nil
+            if (now - qr.at) <= 45 then
+                fireQuestReadyQuip(qr.title, qr.dest)
+            end
+            return
+        end
+        if pendingQuestProg then
+            local qp = pendingQuestProg
+            pendingQuestProg = nil
+            if (now - qp.at) <= 35 then
+                fireQuestProgressQuip(qp.kind, qp.target, qp.cur, qp.max)
             end
         end
     end)
@@ -2581,6 +3146,11 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "innbind",     label = "New Inn Home (Bind)",        col = 0, row = 6 },
         { key = "partyheal",   label = "Party Member Heals You",     col = 1, row = 6 },
         { key = "randobuff",   label = "Stranger Drive-By Buffs",    col = 0, row = 7 },
+        { key = "death",       label = "Upon Death (1,000+ lines)",  col = 1, row = 7 },
+        { key = "emotes",      label = "Social Emotes (/dance...)",  col = 0, row = 8 },
+        { key = "gatherfail",  label = "Can't Gather Yet (Low Rank)",col = 1, row = 8 },
+        { key = "questprog",   label = "Quest Slay / Collect",       col = 0, row = 9 },
+        { key = "questready",  label = "Quest Ready to Turn In",     col = 1, row = 9 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,
@@ -2593,7 +3163,7 @@ local function buildOptionsContents(parent, isStandalone)
             end,
             leftX + td.col * 236, y - td.row * 24)
     end
-    y = y - 202
+    y = y - 250
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2661,9 +3231,10 @@ local function buildOptionsContents(parent, isStandalone)
     resetBtn:SetPoint("LEFT", fbBtn, "RIGHT", 10, 0)
     resetBtn:SetText("Reset Stats")
     resetBtn:SetScript("OnClick", function()
-        local db = ns.EnsureDB()
-        db.chars[ns.GetCharKey()] = ns.NewCareerRecord()
-        ns.Print("Career stats reset to 0 for this character.")
+        if ns.ResetCurrentCharStats then
+            ns.ResetCurrentCharStats()
+        end
+        ns.Print("Career stats reset to 0 for this character (Attitude & Custom Quips preserved).")
     end)
 
     parent.Refresh = function()
@@ -2680,7 +3251,7 @@ local function ensureOptionsFrame()
     if optionsFrame then return optionsFrame end
 
     local f = CreateFrame("Frame", "QuippyOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(500, 702)
+    f:SetSize(500, 750)
     f:SetPoint("CENTER")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -3026,11 +3597,20 @@ function ns.ToggleOptionsPanel()
     end
 end
 
--- Register native Blizzard Options -> AddOns -> Quippy panel too!
+-- Register native Blizzard Options -> AddOns -> Quippy panel (scrollable so nothing clips!)
 local function registerBlizzardOptions()
     if not Settings or not Settings.RegisterCanvasLayoutCategory then return end
     local panel = CreateFrame("Frame", "QuippyBlizzOptionsPanel")
-    buildOptionsContents(panel, false)
+    local scroll = CreateFrame("ScrollFrame", "QuippyBlizzOptionsScroll", panel, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 4, -4)
+    scroll:SetPoint("BOTTOMRIGHT", -26, 4)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(500, 730)
+    scroll:SetScrollChild(content)
+    buildOptionsContents(content, false)
+    panel.Refresh = function()
+        if content.Refresh then content.Refresh() end
+    end
     panel:SetScript("OnShow", function(self)
         if self.Refresh then self.Refresh() end
     end)
