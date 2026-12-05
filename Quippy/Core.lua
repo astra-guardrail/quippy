@@ -2587,20 +2587,14 @@ function ns.GenerateAttitudePreview()
     return line, pick.mode
 end
 
--- Arbitrary quip generator for plain `/quip`: randomly selects across all applicable pools!
+-- Arbitrary quip generator for plain `/quip` when idle (excludes active chewing/drinking lines so idle quips always feel congruous!)
 function ns.GenerateArbitraryLine()
     local ctx = ns.BuildSpeechContext()
     local choices = {
         function() return ns.GenerateCampfireLine("data") end,
         function() return ns.GenerateCampfireLine("starter") end,
         function() return ns.GenerateCampfireLine("fireside") end,
-        function() return ns.GenerateFoodLine() end,
-        function() return ns.GenerateEatDrinkLine("eat") end,
-        function() return ns.GenerateEatDrinkLine("drink") end,
     }
-    if ctx.classFile == "MAGE" then
-        choices[#choices + 1] = function() return ns.GeneratePolymorphLine() end
-    end
     local sName, sRank = ns.PickAssortedSkill(true)
     if sName and sName ~= "" and (sRank or 0) > 0 then
         choices[#choices + 1] = function() return ns.GenerateSkillUpLine(sName, sRank) end
@@ -2804,19 +2798,51 @@ SlashCmdList["QUIP"] = function(msg)
     local db = ns.EnsureDB()
 
     if cmd == "" then
-        -- Context-aware plain `/quip`: Flight -> Sleeping Bag -> Transport Hub/Ride -> Moving/Travel -> Default (Custom or Random)
+        -- Context-aware plain `/quip` priority ladder:
+        --   Dead -> Flight -> Sleeping Bag -> Cannibalize -> Drinking -> Eating -> Campfire ->
+        --   Auction House Open -> Transport Hub/Ride -> Moving/Travel -> Default (Custom or Random)
+        local isDead = UnitIsDeadOrGhost and (UnitIsDeadOrGhost("player") and true or false) or false
         local tState = ns.GetTravelState()
-        local inBag = ns.IsInSleepingBag and ns.IsInSleepingBag() or false
+        local auras = ns.GetLiveQuipAuraState and ns.GetLiveQuipAuraState() or {}
+        local ahOpen = (AuctionFrame and AuctionFrame.IsShown and AuctionFrame:IsShown())
+            or (AuctionHouseFrame and AuctionHouseFrame.IsShown and AuctionHouseFrame:IsShown())
+            or false
         local trKind, trHub
         if ns.GetCurrentTransportState then
             trKind, trHub = ns.GetCurrentTransportState()
         end
-        if tState == "flight" then
+
+        if isDead then
+            local dc = ns.lastDeathContext or {}
+            local line = ns.GenerateDeathLine(dc.killer or "", dc.cause or "combat")
+            ns.SpeakLine(line, true, "death")
+        elseif tState == "flight" then
             local line = ns.GenerateFlightLine()
             ns.SpeakLine(line, true, "flight")
-        elseif inBag then
+        elseif auras.sleepingBag then
             local line = ns.GenerateSleepingBagLine()
             ns.SpeakLine(line, true, "sleepingbag")
+        elseif auras.cannibalize then
+            local line = ns.GenerateCannibalizeLine()
+            ns.SpeakLine(line, true, "cannibalize")
+        elseif auras.drinking then
+            local mp = ns.SafeNum(UnitPower and UnitPower("player", 0), 0)
+            local maxMp = ns.SafeNum(UnitPowerMax and UnitPowerMax("player", 0), 0)
+            local ph = (maxMp > 0 and (mp / maxMp) >= 0.90) and "full" or "start"
+            local line = ns.GenerateEatDrinkLine("drink", ph)
+            ns.SpeakLine(line, true, "drink")
+        elseif auras.eating then
+            local hp = ns.SafeNum(UnitHealth and UnitHealth("player"), 0)
+            local maxHp = ns.SafeNum(UnitHealthMax and UnitHealthMax("player"), 0)
+            local ph = (maxHp > 0 and (hp / maxHp) >= 0.90) and "full" or "start"
+            local line = ns.GenerateEatDrinkLine("eat", ph)
+            ns.SpeakLine(line, true, "eat")
+        elseif auras.campfire then
+            local line = ns.GenerateCampfireLine()
+            ns.SpeakLine(line, true, "campfire")
+        elseif ahOpen then
+            local line = ns.GenerateAuctionLine()
+            ns.SpeakLine(line, true, "auction")
         elseif trKind then
             local line = ns.GenerateTransportLine(trKind, trHub)
             ns.SpeakLine(line, true, "transport")

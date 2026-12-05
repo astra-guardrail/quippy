@@ -148,6 +148,31 @@ function ns.IsInSleepingBag()
     return hasBag
 end
 
+-- Expose full live aura state for context-aware plain `/quip`
+function ns.GetLiveQuipAuraState()
+    local hasCampfire, hasWellFed, hasEating, hasDrinking, _, hasCannibalize, hasSleepingBag = scanPlayerAuras()
+    local outdoorCamp = false
+    if not hasSleepingBag and not hasCampfire then
+        local resting = IsResting and (IsResting() and true or false) or false
+        if resting and not (IsIndoors and IsIndoors()) then
+            local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "")
+            local subzone = ns.SafeStr(GetSubZoneText and GetSubZoneText(), "")
+            local lowSub = subzone:lower()
+            if not (CAPITAL_CITIES[zone] or lowSub:find("inn", 1, true) or lowSub:find("tavern", 1, true)) then
+                outdoorCamp = true
+            end
+        end
+    end
+    return {
+        campfire = hasCampfire or outdoorCamp,
+        wellFed = hasWellFed,
+        eating = hasEating,
+        drinking = hasDrinking,
+        cannibalize = hasCannibalize,
+        sleepingBag = hasSleepingBag,
+    }
+end
+
 local TRIGGER_LABELS = {
     arbitrary   = "Random",
     custom      = "Custom Quips",
