@@ -2483,8 +2483,10 @@ function ns.GenerateAutorunLine(mountedOverride)
         return ns.GenerateTravelLine(isMounted and "riding" or "running")
     end
 
-    if att ~= "NEUTRAL" and AR.Attitude and AR.Attitude[att] and math.random() < 0.40 then
-        local aLine = ns.PickTemplatedLine(AR.Attitude[att], ctx)
+    if att ~= "NEUTRAL" and AR.Attitude and AR.Attitude[att] and math.random() < 0.75 then
+        local aAtt = AR.Attitude[att]
+        local aPool = (type(aAtt) == "table" and (isMounted and aAtt.Mounted or aAtt.OnFoot)) or aAtt
+        local aLine = ns.PickTemplatedLine(aPool, ctx)
         if aLine then return aLine, "autorun" end
     end
 
@@ -2920,7 +2922,14 @@ SlashCmdList["QUIP"] = function(msg)
         local line = ns.GenerateTravelLine()
         ns.SpeakLine(line, true, "travel")
     elseif cmd == "autorun" or cmd == "trek" or cmd == "longrun" then
-        local line = ns.GenerateAutorunLine()
+        local arArg = (arg or ""):lower()
+        local mountedOv = nil
+        if arArg == "mount" or arArg == "mounted" or arArg == "horse" or arArg == "ride" then
+            mountedOv = true
+        elseif arArg == "foot" or arArg == "onfoot" or arArg == "walk" or arArg == "run" then
+            mountedOv = false
+        end
+        local line = ns.GenerateAutorunLine(mountedOv)
         ns.SpeakLine(line, true, "autorun")
     elseif cmd == "run" or cmd == "running" or cmd == "walk" then
         local line = ns.GenerateTravelLine("running")
