@@ -35,6 +35,7 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "questprog",   label = "Quest Progress" },
     { key = "questready",  label = "Quest Turn-In" },
     { key = "autorun",     label = "Autorun (20s+)" },
+    { key = "follow",      label = "Following (/follow)" },
 }
 
 local VALID_TRIGGER_KEYS = {}
@@ -103,6 +104,7 @@ local TRIGGER_ALIASES = {
     ["qready"] = "questready",
     ["trek"] = "autorun",
     ["longrun"] = "autorun",
+    ["following"] = "follow",
 }
 
 function ns.NormalizeCustomTriggerKey(key)

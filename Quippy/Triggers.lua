@@ -200,6 +200,7 @@ local TRIGGER_LABELS = {
     questprog   = "Quest Progress",
     questready  = "Quest Turn-In",
     autorun     = "Long Trek",
+    follow      = "Following",
     cannibalize = "Cannibalize",
 }
 
@@ -208,6 +209,7 @@ local SELECTABLE_TYPES = {
     { key = "custom",      label = "Custom Quips" },
     { key = "travel",      label = "On the Road" },
     { key = "autorun",     label = "Autorun (20s+)" },
+    { key = "follow",      label = "Following (/follow)" },
     { key = "flight",      label = "In Flight" },
     { key = "transport",   label = "Docks / Transport" },
     { key = "sleepingbag", label = "Sleeping Bag" },
@@ -301,6 +303,9 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "autorun" then
         local ar = isReroll and ns.lastAutorunContext or nil
         return ns.GenerateAutorunLine(ar and ar.mounted or nil)
+    elseif mode == "follow" then
+        local fc = isReroll and ns.lastFollowContext or nil
+        return ns.GenerateFollowLine(fc and fc.target or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -3077,6 +3082,41 @@ ns.RegisterEvent("PLAYER_REGEN_DISABLED", cancelAutorunTimer)
 ns.RegisterEvent("PLAYER_DEAD", cancelAutorunTimer)
 ns.RegisterEvent("PLAYER_CONTROL_LOST", cancelAutorunTimer)
 
+-- =========================================================================
+-- FOLLOWING SOMEONE (/follow -> AUTOFOLLOW_BEGIN / AUTOFOLLOW_END)
+-- =========================================================================
+
+local lastFollowQuipAt = 0
+
+ns.RegisterEvent("AUTOFOLLOW_BEGIN", function(_, unitName)
+    local tgt = ""
+    if unitName and not ns.IsSecret(unitName) and type(unitName) == "string" and unitName ~= "" then
+        tgt = unitName:gsub("%-.*$", "")
+    elseif UnitExists and UnitExists("target") and not (UnitIsUnit and UnitIsUnit("target", "player")) then
+        tgt = cleanUnitName("target")
+    end
+    ns.isAutoFollowing = true
+    if tgt ~= "" then
+        ns.lastFollowContext = { target = tgt }
+    end
+    cancelAutorunTimer() -- Following already has its own dedicated quip
+
+    if not isTriggerEnabled("follow") then return end
+    if InCombatLockdown() then return end
+    local now = time()
+    if (now - lastFollowQuipAt) < 30 then return end
+    lastFollowQuipAt = now
+    lastAutoQuipAt = now
+
+    local line = ns.GenerateFollowLine(tgt ~= "" and tgt or nil)
+    local reason = (tgt ~= "") and ("Started following " .. tgt) or "Started following a companion"
+    ns.SpeakLine(line, false, "follow", reason)
+end)
+
+ns.RegisterEvent("AUTOFOLLOW_END", function()
+    ns.isAutoFollowing = false
+end)
+
 -- Snapshot buffs & HP silently on login/reload/zone-in so existing buffs never falsely fire
 ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
     auraWarmupUntil = (GetTime and GetTime() or 0) + 4.0
@@ -3308,6 +3348,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "questprog",   label = "Quest Slay / Collect",       col = 0, row = 9 },
         { key = "questready",  label = "Quest Ready to Turn In",     col = 1, row = 9 },
         { key = "autorun",     label = "Autorun / Long Trek (20s)",  col = 0, row = 10 },
+        { key = "follow",      label = "Following (/follow)",        col = 1, row = 10 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,

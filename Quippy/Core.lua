@@ -108,6 +108,7 @@ function ns.EnsureDB()
             questprog = true,
             questready = true,
             autorun = true,
+            follow = true,
         },
         skillSteps = {
             gathering = 1,
@@ -123,7 +124,7 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -141,6 +142,7 @@ function ns.EnsureDB()
         if s.triggers.questprog == nil then s.triggers.questprog = true end
         if s.triggers.questready == nil then s.triggers.questready = true end
         if s.triggers.autorun == nil then s.triggers.autorun = true end
+        if s.triggers.follow == nil then s.triggers.follow = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -2495,6 +2497,35 @@ function ns.GenerateAutorunLine(mountedOverride)
     return ns.ApplyAttitudeTone(line or "Mile after steady mile—my boots seem to know the road all on their own.", att), "autorun"
 end
 
+-- /follow RP quip generator (10 bespoke variations per playable Race Attitude + 10 Neutral, naming {followTarget}!)
+function ns.GenerateFollowLine(targetOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    local tgt = (targetOverride and targetOverride ~= "") and targetOverride
+        or (ns.lastFollowContext and ns.lastFollowContext.target and ns.lastFollowContext.target ~= "" and ns.lastFollowContext.target)
+        or (ctx.raw.partyMember and ctx.raw.partyMember ~= "" and ctx.raw.partyMember)
+        or "my guide"
+    tgt = tgt:gsub("%-.*$", "")
+
+    ctx.raw.followTarget = tgt
+    ctx.tokens.followTarget = tgt
+    ns.lastFollowContext = { target = tgt }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("follow", ctx)
+        if cLine then return cLine, "follow" end
+    end
+
+    local FQ = ns.FollowQuips
+    local pool = FQ and (FQ[att] or FQ.NEUTRAL) or nil
+    local line = pool and ns.PickTemplatedLine(pool, ctx) or nil
+    if line then
+        return line, "follow"
+    end
+    return string.format("Lead the way, %s—I am right on your heels!", tgt), "follow"
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -2792,6 +2823,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.QuestReadyQuips)
     total = total + countTbl(ns.AtmosphereQuips)
     total = total + countTbl(ns.AutorunQuips)
+    total = total + countTbl(ns.FollowQuips)
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
     end
@@ -2886,6 +2918,9 @@ SlashCmdList["QUIP"] = function(msg)
         elseif trKind then
             local line = ns.GenerateTransportLine(trKind, trHub)
             ns.SpeakLine(line, true, "transport")
+        elseif ns.isAutoFollowing and ns.lastFollowContext and ns.lastFollowContext.target ~= "" then
+            local line = ns.GenerateFollowLine(ns.lastFollowContext.target)
+            ns.SpeakLine(line, true, "follow")
         elseif tState then
             local line = ns.GenerateTravelLine(tState)
             ns.SpeakLine(line, true, "travel")
@@ -2931,6 +2966,10 @@ SlashCmdList["QUIP"] = function(msg)
         end
         local line = ns.GenerateAutorunLine(mountedOv)
         ns.SpeakLine(line, true, "autorun")
+    elseif cmd == "follow" or cmd == "following" then
+        local fArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local line = ns.GenerateFollowLine(fArg ~= "" and fArg or nil)
+        ns.SpeakLine(line, true, "follow")
     elseif cmd == "run" or cmd == "running" or cmd == "walk" then
         local line = ns.GenerateTravelLine("running")
         ns.SpeakLine(line, true, "travel")
