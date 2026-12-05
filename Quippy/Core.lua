@@ -110,6 +110,7 @@ function ns.EnsureDB()
             autorun = true,
             follow = true,
             honorkill = true,
+            honorkillguild = true,
         },
         skillSteps = {
             gathering = 1,
@@ -125,7 +126,7 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true, honorkillguild = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -145,6 +146,7 @@ function ns.EnsureDB()
         if s.triggers.autorun == nil then s.triggers.autorun = true end
         if s.triggers.follow == nil then s.triggers.follow = true end
         if s.triggers.honorkill == nil then s.triggers.honorkill = true end
+        if s.triggers.honorkillguild == nil then s.triggers.honorkillguild = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -2380,6 +2382,28 @@ function ns.GenerateHonorKillLine(victimOverride, rankOverride)
     return "Honor and steel decide this field—who steps up next?!", "honorkill"
 end
 
+-- Click-free Guild chat Honorable Kill announcement generator (20 variations ending in [Quippy]!)
+function ns.GenerateHonorKillGuildLine(victimOverride, rankOverride)
+    local ctx = ns.BuildSpeechContext()
+    local victim = (victimOverride ~= nil) and tostring(victimOverride) or ((ns.lastHonorKillContext and ns.lastHonorKillContext.victim) or "")
+    victim = victim:gsub("%-.*$", "")
+    local rank = (rankOverride ~= nil) and tostring(rankOverride) or ((ns.lastHonorKillContext and ns.lastHonorKillContext.rank) or "")
+
+    ctx.raw.hkTarget = victim
+    ctx.tokens.hkTarget = victim
+    ctx.raw.hkRank = rank
+    ctx.tokens.hkRank = rank
+
+    local line = ns.HonorKillGuildQuips and ns.PickTemplatedLine(ns.HonorKillGuildQuips, ctx) or nil
+    if line then
+        return line
+    end
+    if victim ~= "" then
+        return string.format("Just laid %s low in %s—for the guild! [Quippy]", victim, ctx.tokens.zone)
+    end
+    return string.format("Scored a clean honorable kill out in %s—for the guild! [Quippy]", ctx.tokens.zone)
+end
+
 -- Curated WoW Forever skill assortment for varied skill-up previews
 local SKILL_PREVIEW_SHOWCASE = {
     { "Herbalism", 70 },      -- Briarthorn
@@ -2684,6 +2708,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.AutorunQuips)
     total = total + countTbl(ns.FollowQuips)
     total = total + countTbl(ns.HonorKillQuips)
+    total = total + #(ns.HonorKillGuildQuips or {})
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
     end
@@ -2834,6 +2859,10 @@ SlashCmdList["QUIP"] = function(msg)
         local hArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
         local line = ns.GenerateHonorKillLine(hArg ~= "" and hArg or nil)
         ns.SpeakLine(line, true, "honorkill")
+    elseif cmd == "hkguild" then
+        local hArg = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
+        local gLine = ns.GenerateHonorKillGuildLine(hArg ~= "" and hArg or "Vanguard")
+        ns.Print("Guild HK preview: |cff40ff40" .. gLine .. "|r")
     elseif cmd == "run" or cmd == "running" or cmd == "walk" then
         local line = ns.GenerateTravelLine("running")
         ns.SpeakLine(line, true, "travel")

@@ -1031,6 +1031,7 @@ local pendingAfterCombatSkill = nil
 local pendingAfterCombatLevel = nil
 local pendingAfterCombatHK = nil
 local lastHKQuipAt = 0
+local lastHKGuildAt = 0
 
 local function fireHonorKillYell(victim, rank, wasQueued)
     if not isTriggerEnabled("honorkill") then return end
@@ -1053,7 +1054,9 @@ local function fireHonorKillYell(victim, rank, wasQueued)
     ns.SpeakLine(line, false, "honorkill", reason)
 end
 
--- Honorable Kill trigger (100% taint-free via CHAT_MSG_COMBAT_HONOR_GAIN — roars via /yell!)
+-- Honorable Kill trigger (100% taint-free via CHAT_MSG_COMBAT_HONOR_GAIN):
+--   1. Auto-posts click-free to Guild chat (/g) ending in [Quippy] (Blizzard permits SendChatMessage to GUILD!)
+--   2. Pops the 1-click /yell battle-cry toast (immediately OOC or right when combat drops)
 ns.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
     if ns.IsSecret(msg) or type(msg) ~= "string" then return end
     local low = msg:lower()
@@ -1069,6 +1072,21 @@ ns.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
     stats.honorableKills = (stats.honorableKills or 0) + 1
     if victim ~= "" then stats.lastHKTarget = victim end
 
+    -- 1. Click-free Guild chat announcement (works immediately, even during combat!)
+    local db = ns.EnsureDB()
+    local ch = (db.settings and db.settings.channel) or "SAY"
+    if isTriggerEnabled("honorkillguild") and ch ~= "SELF" and IsInGuild and IsInGuild() and SendChat then
+        local now = time()
+        if (now - lastHKGuildAt) >= 30 then
+            lastHKGuildAt = now
+            local gLine = ns.GenerateHonorKillGuildLine and ns.GenerateHonorKillGuildLine(victim, rank)
+            if gLine and gLine ~= "" then
+                pcall(SendChat, sanitizeChatLine(gLine), "GUILD")
+            end
+        end
+    end
+
+    -- 2. Battlefield /yell toast
     if not isTriggerEnabled("honorkill") then return end
     if InCombatLockdown() then
         pendingAfterCombatHK = { victim = victim, rank = rank }
@@ -3490,7 +3508,8 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "questready",  label = "Quest Ready to Turn In",     col = 1, row = 9 },
         { key = "autorun",     label = "Autorun / Long Trek (20s)",  col = 0, row = 10 },
         { key = "follow",      label = "Following (/follow)",        col = 1, row = 10 },
-        { key = "honorkill",   label = "Honor Kills (/yell)",        col = 0, row = 11 },
+        { key = "honorkill",      label = "Honor Kills (/yell)",        col = 0, row = 11 },
+        { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]",col = 1, row = 11 },
     }
     for _, td in ipairs(trigDefs) do
         addCheckbox(td.label,

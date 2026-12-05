@@ -1955,3 +1955,29 @@ ns.HonorKillQuips.TROLL = {
     "Fast hands, wicked grins, and zero mercy—that is how you steal a battlefield!",
     "Laugh while you strike! Nothing rattles a stiff enemy like losing to somebody having fun!",
 }
+
+-- =========================================================================
+-- 7. HONORABLE KILL GUILD CHAT ANNOUNCEMENTS (20 variations, click-free /g)
+-- =========================================================================
+ns.HonorKillGuildQuips = {
+    { req = "hkTarget", t = "Just laid {hkTarget} low in {zone}—chalk another honorable victory for the guild! [Quippy]" },
+    { req = "hkTarget", t = "Word from {subzone}: {hkTarget} tested our banner and found the dust instead! [Quippy]" },
+    { req = "hkTarget", t = "Score one for our colors—{hkTarget} just took an early trip to the Spirit Healer in {zone}! [Quippy]" },
+    { req = "hkTarget", t = "Crossed steel with {hkTarget} out in {subzone} and walked away standing! [Quippy]" },
+    { req = "hkTarget", t = "Raise a mug at the guildhall—{hkTarget} just fell in honorable battle across {zone}! [Quippy]" },
+    { req = "hkTarget", t = "{hkTarget} came looking for a skirmish in {subzone} and left with a lesson in steel! [Quippy]" },
+    { req = "hkTarget", t = "Reporting from {zone}: {hkTarget} is currently catching their breath at the graveyard! [Quippy]" },
+    { req = "hkTarget", t = "One sharp duel in {subzone} later, and {hkTarget} has yielded the road! [Quippy]" },
+    { req = "hkTarget", t = "Another victory for the guild chronicles—bested {hkTarget} cleanly in {zone}! [Quippy]" },
+    { req = "hkTarget", t = "{hkTarget} tried claiming {subzone} just now; polite steel convinced them otherwise! [Quippy]" },
+    { req = "hkTarget", t = "Victory in {zone}! {hkTarget} fought hard, yet our guild banner still flies higher! [Quippy]" },
+    { req = "hkTarget", t = "Let the roster note that {hkTarget} just fell to honest iron out in {subzone}! [Quippy]" },
+    { req = { "hkTarget", "hks" }, min = 2, t = "Down goes {hkTarget} in {zone}—that makes {hks} honorable victories on my ledger! [Quippy]" },
+    { req = { "hkTarget", "hks" }, min = 2, t = "Bested {hkTarget} in open clash—{hks} honorable triumphs and counting for the guild! [Quippy]" },
+    { req = { "hkTarget", "hks" }, min = 2, t = "Tell the guild quartermaster to notch number {hks}: {hkTarget} just hit the dirt in {subzone}! [Quippy]" },
+    { req = { "hkTarget", "hks" }, min = 2, t = "{hkTarget} just became honorable victory number {hks} under our banner! [Quippy]" },
+    "Scored a clean honorable kill out in {zone}—the banner holds strong! [Quippy]",
+    "Fresh skirmish won in {subzone}; our enemies just learned to give our guild a wider berth! [Quippy]",
+    "Steel rang out across {zone}, and our colors walked away victorious! [Quippy]",
+    "Another enemy champion sent back to the Spirit Healer from {subzone}—for the guild! [Quippy]",
+}
