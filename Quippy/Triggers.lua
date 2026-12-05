@@ -3007,17 +3007,22 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
 end)
 
 -- =========================================================================
--- LONG AUTORUN / CONTINUOUS ROAD TREK (>20s) DETECTOR (Zero-Polling!)
+-- LONG AUTORUN / CONTINUOUS ROAD TREK (>20s, 1-in-10 chance!) DETECTOR
 -- =========================================================================
 
-local autorunTimer = nil
+local autorunTicker = nil
+local autorunStartedAt = 0
+local autorunViaToggle = false
 local lastAutorunQuipAt = 0
+local lastAutorunRollAt = 0
 
 local function cancelAutorunTimer()
-    if autorunTimer then
-        autorunTimer:Cancel()
-        autorunTimer = nil
+    if autorunTicker then
+        autorunTicker:Cancel()
+        autorunTicker = nil
     end
+    autorunStartedAt = 0
+    autorunViaToggle = false
 end
 
 local function isActivelyMovingOnGround()
@@ -3025,6 +3030,7 @@ local function isActivelyMovingOnGround()
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
     if UnitOnTaxi and UnitOnTaxi("player") then return false end
     if IsSwimming and IsSwimming() then return false end
+    if ns.isAutoFollowing then return false end
     if ns.IsInSleepingBag and ns.IsInSleepingBag() then return false end
     if GetUnitSpeed then
         local ok, spd = pcall(GetUnitSpeed, "player")
@@ -3035,26 +3041,48 @@ local function isActivelyMovingOnGround()
     return false
 end
 
-local function armAutorunTimer(viaAutoRunToggle)
-    if autorunTimer then return end
+local function armAutorunTimer(viaAutoRunToggle, forceReset)
     if not isTriggerEnabled("autorun") then return end
     local now = time()
     if (now - lastAutorunQuipAt) < 180 then return end
+    if (now - lastAutorunRollAt) < 60 then return end
 
-    local startedViaToggle = viaAutoRunToggle and true or false
-    autorunTimer = C_Timer.NewTimer(20, function()
-        autorunTimer = nil
-        if not isTriggerEnabled("autorun") then return end
-        if not isActivelyMovingOnGround() then return end
+    if forceReset then
+        cancelAutorunTimer()
+    elseif autorunTicker then
+        return
+    end
+
+    autorunStartedAt = GetTime and GetTime() or now
+    autorunViaToggle = viaAutoRunToggle and true or false
+
+    -- Verify uninterrupted movement every 2s until a full 20s has actually elapsed (zero polling when idle!)
+    autorunTicker = C_Timer.NewTicker(2.0, function()
+        if not isTriggerEnabled("autorun") or not isActivelyMovingOnGround() then
+            cancelAutorunTimer()
+            return
+        end
+        local gt = GetTime and GetTime() or time()
+        if autorunStartedAt <= 0 or (gt - autorunStartedAt) < 20.0 then
+            return
+        end
+
+        local viaTgl = autorunViaToggle
+        cancelAutorunTimer()
+
         local tNow = time()
-        if (tNow - lastAutorunQuipAt) < 180 then return end
+        if (tNow - lastAutorunQuipAt) < 180 or (tNow - lastAutorunRollAt) < 60 then return end
+        lastAutorunRollAt = tNow
+
+        -- Fire only 1 in 10 qualifying 20s+ autorun/trek opportunities!
+        if math.random() >= 0.10 then return end
         if not tryConsumeGlobalCooldown() then return end
         lastAutorunQuipAt = tNow
 
         local isMounted = IsMounted and (IsMounted() and true or false) or false
         local line = ns.GenerateAutorunLine(isMounted)
         local z = ns.SafeStr(GetRealZoneText and GetRealZoneText(), "Azeroth")
-        local modeVerb = isMounted and "Riding" or (startedViaToggle and "Autorunning" or "Running")
+        local modeVerb = isMounted and "Riding" or (viaTgl and "Autorunning" or "Running")
         ns.SpeakLine(line, false, "autorun", string.format("%s steadily for 20s+ across %s", modeVerb, z))
     end)
 end
@@ -3063,7 +3091,7 @@ if hooksecurefunc and type(ToggleAutoRun) == "function" then
     hooksecurefunc("ToggleAutoRun", function()
         C_Timer.After(0.15, function()
             if isActivelyMovingOnGround() then
-                armAutorunTimer(true)
+                armAutorunTimer(true, true)
             else
                 cancelAutorunTimer()
             end
@@ -3073,7 +3101,7 @@ end
 
 ns.RegisterEvent("PLAYER_STARTED_MOVING", function()
     if isActivelyMovingOnGround() then
-        armAutorunTimer(false)
+        armAutorunTimer(false, false)
     end
 end)
 
