@@ -3660,12 +3660,13 @@ end
 local blizzOptionsPanel = nil
 local attitudeFrame = nil
 local feedbackFrame = nil
+local shareFeedbackFrame = nil
 
 local function ensureFeedbackFrame()
     if feedbackFrame then return feedbackFrame end
 
     local f = CreateFrame("Frame", "QuippyFeedbackFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(430, 195)
+    f:SetSize(460, 208)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -3680,15 +3681,15 @@ local function ensureFeedbackFrame()
     table.insert(UISpecialFrames, "QuippyFeedbackFrame")
 
     local prompt = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    prompt:SetPoint("TOPLEFT", 18, -36)
-    prompt:SetWidth(394)
+    prompt:SetPoint("TOPLEFT", 18, -34)
+    prompt:SetWidth(424)
     prompt:SetJustifyH("LEFT")
     prompt:SetTextColor(0.84, 0.86, 0.90)
-    prompt:SetText("Type a bug report, quip tweak, or idea (auto-attaches your last quip & character context). Saved on /reload or logout.")
+    prompt:SetText("Type a bug report, quip tweak, or idea (auto-attaches your last quip & character context). Click 'Share Online...' to send your notes to quippy.wildbrain.dev.")
 
     local boxBg = CreateFrame("Frame", nil, f, "BackdropTemplate")
-    boxBg:SetPoint("TOPLEFT", 18, -68)
-    boxBg:SetSize(394, 72)
+    boxBg:SetPoint("TOPLEFT", 18, -74)
+    boxBg:SetSize(424, 74)
     boxBg:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -3701,22 +3702,45 @@ local function ensureFeedbackFrame()
     local eb = CreateFrame("EditBox", "QuippyFeedbackEditBox", boxBg)
     eb:SetMultiLine(true)
     eb:SetFontObject("ChatFontNormal")
-    eb:SetWidth(378)
+    eb:SetWidth(408)
     eb:SetPoint("TOPLEFT", 8, -8)
     eb:SetPoint("BOTTOMRIGHT", -8, 8)
     eb:SetAutoFocus(true)
     eb:SetMaxLetters(500)
     f.editBox = eb
 
-    local function submitNote()
-        local txt = eb:GetText() or ""
-        local entry = ns.AddFeedbackNote(txt)
-        if entry then
-            eb:SetText("")
-            f:Hide()
-            ns.Print("Saved feedback |cff10b981#" .. entry.id .. "|r (auto-picked up after /reload or logout): " .. entry.note)
+    local shareBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    shareBtn:SetSize(148, 24)
+
+    local function updateShareBtnLabel()
+        local unshared = ns.GetFeedbackCounts and ns.GetFeedbackCounts() or 0
+        if unshared > 0 then
+            shareBtn:SetText(string.format("Share Online (%d)...", unshared))
         else
+            shareBtn:SetText("Share Online...")
+        end
+    end
+
+    local function submitNote(openShareAfter)
+        local txt = (eb:GetText() or ""):gsub("^%s*(.-)%s*$", "%1")
+        if txt ~= "" then
+            local entry = ns.AddFeedbackNote(txt)
+            if entry then
+                eb:SetText("")
+                ns.Print("Saved feedback |cff10b981#" .. entry.id .. "|r — click |cffffffffShare Online|r or type |cffffffff/quip share|r to send it to quippy.wildbrain.dev!")
+            end
+        elseif not openShareAfter then
             ns.Print("Please type a feedback note before saving.")
+            return
+        end
+        updateShareBtnLabel()
+        if openShareAfter then
+            f:Hide()
+            if ns.ToggleShareFeedbackPanel then
+                ns.ToggleShareFeedbackPanel(true)
+            end
+        else
+            f:Hide()
         end
     end
 
@@ -3725,23 +3749,28 @@ local function ensureFeedbackFrame()
         if IsShiftKeyDown and IsShiftKeyDown() then
             self:Insert("\n")
         else
-            submitNote()
+            submitNote(false)
         end
     end)
 
     local saveBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    saveBtn:SetSize(130, 24)
+    saveBtn:SetSize(120, 24)
     saveBtn:SetPoint("BOTTOMLEFT", 18, 14)
-    saveBtn:SetText("Save Feedback")
-    saveBtn:SetScript("OnClick", submitNote)
+    saveBtn:SetText("Save Note")
+    saveBtn:SetScript("OnClick", function() submitNote(false) end)
+
+    shareBtn:SetPoint("LEFT", saveBtn, "RIGHT", 10, 0)
+    shareBtn:SetScript("OnClick", function() submitNote(true) end)
 
     local cancelBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     cancelBtn:SetSize(84, 24)
     cancelBtn:SetPoint("BOTTOMRIGHT", -18, 14)
-    cancelBtn:SetText("Cancel")
+    cancelBtn:SetText("Close")
     cancelBtn:SetScript("OnClick", function() f:Hide() end)
 
+    f.Refresh = updateShareBtnLabel
     f:SetScript("OnShow", function()
+        updateShareBtnLabel()
         eb:SetFocus()
     end)
     f:Hide()
@@ -3752,6 +3781,202 @@ end
 function ns.ToggleFeedbackPanel()
     local f = ensureFeedbackFrame()
     if f:IsShown() then
+        f:Hide()
+    else
+        f:Show()
+    end
+end
+
+local function makeReadOnlyCopyBox(parent, name, width, height)
+    local bg = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    bg:SetSize(width, height)
+    bg:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    bg:SetBackdropColor(0.05, 0.05, 0.08, 0.96)
+    bg:SetBackdropBorderColor(0.55, 0.47, 0.30, 0.92)
+
+    local eb = CreateFrame("EditBox", name, bg)
+    eb:SetFontObject("ChatFontNormal")
+    eb:SetAutoFocus(false)
+    eb:SetMultiLine(false)
+    eb:SetMaxLetters(0)
+    eb:SetPoint("LEFT", 8, 0)
+    eb:SetPoint("RIGHT", -8, 0)
+    eb:SetHeight(height - 8)
+
+    eb.lockedText = ""
+    eb.SetLockedText = function(self, text)
+        self.lockedText = text or ""
+        self:SetText(self.lockedText)
+        self:SetCursorPosition(0)
+    end
+    eb:SetScript("OnTextChanged", function(self, userInput)
+        if userInput and self:GetText() ~= self.lockedText then
+            self:SetText(self.lockedText)
+            self:HighlightText()
+        end
+    end)
+    eb:SetScript("OnEditFocusGained", function(self)
+        self:HighlightText()
+    end)
+    eb:SetScript("OnMouseUp", function(self)
+        self:HighlightText()
+    end)
+    eb:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+        parent:Hide()
+    end)
+    return bg, eb
+end
+
+local function ensureShareFeedbackFrame()
+    if shareFeedbackFrame then return shareFeedbackFrame end
+
+    local f = CreateFrame("Frame", "QuippyShareFeedbackFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(490, 294)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    if f.TitleText then
+        f.TitleText:SetText("Quippy — Share Feedback Online")
+    end
+    table.insert(UISpecialFrames, "QuippyShareFeedbackFrame")
+
+    local intro = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    intro:SetPoint("TOPLEFT", 18, -34)
+    intro:SetWidth(454)
+    intro:SetJustifyH("LEFT")
+    intro:SetTextColor(0.86, 0.88, 0.92)
+    intro:SetText("1. Open the website below in your browser.\n2. Click the Feedback Code box, press Ctrl+C, and paste it on the page.\n3. After submitting, click 'I Submitted This' so those notes aren't re-sent.")
+
+    local urlLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    urlLabel:SetPoint("TOPLEFT", 18, -82)
+    urlLabel:SetText("Step 1 — Website URL (Ctrl+C to copy):")
+
+    local urlBg, urlBox = makeReadOnlyCopyBox(f, "QuippyShareFeedbackURLBox", 454, 28)
+    urlBg:SetPoint("TOPLEFT", 18, -98)
+    urlBox:SetLockedText(ns.FEEDBACK_URL or "https://quippy.wildbrain.dev/#feedback")
+
+    local codeLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    codeLabel:SetPoint("TOPLEFT", 18, -134)
+    codeLabel:SetText("Step 2 — Feedback Code (click box & press Ctrl+C):")
+
+    local codeBg, codeBox = makeReadOnlyCopyBox(f, "QuippyShareFeedbackCodeBox", 454, 30)
+    codeBg:SetPoint("TOPLEFT", 18, -150)
+
+    local statusText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statusText:SetPoint("TOPLEFT", 18, -186)
+    statusText:SetWidth(454)
+    statusText:SetJustifyH("LEFT")
+
+    local charChk = CreateFrame("CheckButton", "QuippyShareIncludeCharCheck", f, "UICheckButtonTemplate")
+    charChk:SetSize(22, 22)
+    charChk:SetPoint("TOPLEFT", 16, -206)
+    charChk:SetChecked(false)
+    local charLbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    charLbl:SetPoint("LEFT", charChk, "RIGHT", 4, 0)
+    charLbl:SetText("Include character & realm name (optional)")
+
+    local oldChk = CreateFrame("CheckButton", "QuippyShareIncludeOldCheck", f, "UICheckButtonTemplate")
+    oldChk:SetSize(22, 22)
+    oldChk:SetPoint("TOPLEFT", 16, -228)
+    oldChk:SetChecked(false)
+    local oldLbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    oldLbl:SetPoint("LEFT", oldChk, "RIGHT", 4, 0)
+    oldLbl:SetText("Include previously submitted notes")
+
+    local markBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    markBtn:SetSize(144, 24)
+    markBtn:SetPoint("BOTTOMLEFT", 18, 14)
+    markBtn:SetText("I Submitted This")
+
+    local addBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    addBtn:SetSize(112, 24)
+    addBtn:SetPoint("LEFT", markBtn, "RIGHT", 10, 0)
+    addBtn:SetText("Add Note...")
+
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    closeBtn:SetSize(84, 24)
+    closeBtn:SetPoint("BOTTOMRIGHT", -18, 14)
+    closeBtn:SetText("Close")
+    closeBtn:SetScript("OnClick", function() f:Hide() end)
+
+    f.exportedIds = {}
+
+    local function refreshPayload(focusCode)
+        local includeChar = charChk:GetChecked() and true or false
+        local includeOld = oldChk:GetChecked() and true or false
+        local encoded, count, ids = ns.BuildFeedbackExportString(includeChar, includeOld)
+        local unshared, total = ns.GetFeedbackCounts()
+        f.exportedIds = ids or {}
+
+        if count > 0 then
+            codeBox:SetLockedText(encoded)
+            statusText:SetTextColor(0.35, 0.88, 0.62)
+            statusText:SetText(string.format("Packed %d feedback note(s) (%d chars) — ready to paste at quippy.wildbrain.dev!", count, #encoded))
+            if unshared > 0 then
+                markBtn:Enable()
+            else
+                markBtn:Disable()
+            end
+            if focusCode then
+                codeBox:SetFocus()
+                codeBox:HighlightText()
+            end
+        else
+            codeBox:SetLockedText("")
+            statusText:SetTextColor(0.95, 0.78, 0.35)
+            if total > 0 then
+                statusText:SetText(string.format("All %d saved note(s) are already marked submitted. Check the box below to re-export.", total))
+            else
+                statusText:SetText("No saved feedback notes yet — click 'Add Note...' or type /quip feedback <note> first!")
+            end
+            markBtn:Disable()
+        end
+    end
+
+    charChk:SetScript("OnClick", function() refreshPayload(true) end)
+    oldChk:SetScript("OnClick", function() refreshPayload(true) end)
+
+    markBtn:SetScript("OnClick", function()
+        local marked = ns.MarkFeedbackSubmitted(f.exportedIds)
+        if marked > 0 then
+            ns.Print(string.format("Marked |cff10b981%d|r feedback note(s) as submitted. Thank you for helping improve Quippy!", marked))
+        end
+        refreshPayload(false)
+        if feedbackFrame and feedbackFrame.Refresh then
+            feedbackFrame.Refresh()
+        end
+    end)
+
+    addBtn:SetScript("OnClick", function()
+        f:Hide()
+        if ns.ToggleFeedbackPanel then
+            ns.ToggleFeedbackPanel()
+        end
+    end)
+
+    f.Refresh = refreshPayload
+    f:SetScript("OnShow", function()
+        refreshPayload(true)
+    end)
+    f:Hide()
+    shareFeedbackFrame = f
+    return f
+end
+
+function ns.ToggleShareFeedbackPanel(forceShow)
+    local f = ensureShareFeedbackFrame()
+    if f:IsShown() and not forceShow then
         f:Hide()
     else
         f:Show()

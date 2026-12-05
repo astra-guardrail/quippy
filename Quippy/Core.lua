@@ -196,6 +196,234 @@ function ns.AddFeedbackNote(note)
 end
 
 -- =========================================================================
+-- SHARE FEEDBACK EXPORT (!QuippyFB:1!<base64>!End:QuippyFB:1!)
+--   QuestieTrace-inspired copy-paste export for https://quippy.wildbrain.dev
+-- =========================================================================
+
+ns.FEEDBACK_URL = "https://quippy.wildbrain.dev/#feedback"
+ns.FEEDBACK_EXPORT_PREFIX = "!QuippyFB:1!"
+ns.FEEDBACK_EXPORT_SUFFIX = "!End:QuippyFB:1!"
+
+function ns.GetAddonVersion()
+    local v = nil
+    if C_AddOns and C_AddOns.GetAddOnMetadata then
+        local ok, res = pcall(C_AddOns.GetAddOnMetadata, "Quippy", "Version")
+        if ok and res and res ~= "" then v = res end
+    elseif GetAddOnMetadata then
+        local ok, res = pcall(GetAddOnMetadata, "Quippy", "Version")
+        if ok and res and res ~= "" then v = res end
+    end
+    return ns.SafeStr(v, "1.5.0")
+end
+
+local B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+local function base64Encode(data)
+    if not data or data == "" then return "" end
+    local out = {}
+    local len = #data
+    local i = 1
+    while i <= len do
+        local a = string.byte(data, i) or 0
+        local b = string.byte(data, i + 1)
+        local c = string.byte(data, i + 2)
+        local n = a * 65536 + (b or 0) * 256 + (c or 0)
+        local c1 = math.floor(n / 262144) % 64
+        local c2 = math.floor(n / 4096) % 64
+        local c3 = math.floor(n / 64) % 64
+        local c4 = n % 64
+        out[#out + 1] = string.sub(B64_ALPHABET, c1 + 1, c1 + 1)
+        out[#out + 1] = string.sub(B64_ALPHABET, c2 + 1, c2 + 1)
+        out[#out + 1] = b and string.sub(B64_ALPHABET, c3 + 1, c3 + 1) or "="
+        out[#out + 1] = c and string.sub(B64_ALPHABET, c4 + 1, c4 + 1) or "="
+        i = i + 3
+    end
+    return table.concat(out)
+end
+
+local function jsonEscapeStr(s)
+    s = tostring(s or "")
+    s = s:gsub("\\", "\\\\")
+         :gsub('"', '\\"')
+         :gsub("\b", "\\b")
+         :gsub("\f", "\\f")
+         :gsub("\n", "\\n")
+         :gsub("\r", "\\r")
+         :gsub("\t", "\\t")
+         :gsub("[%z\1-\31]", function(ch)
+             return string.format("\\u%04x", string.byte(ch))
+         end)
+    return '"' .. s .. '"'
+end
+
+local function jsonEncodeValue(v)
+    local tv = type(v)
+    if v == nil then
+        return "null"
+    elseif tv == "boolean" then
+        return v and "true" or "false"
+    elseif tv == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then return "0" end
+        return tostring(v)
+    elseif tv == "string" then
+        return jsonEscapeStr(v)
+    elseif tv == "table" then
+        local count, maxIdx, isArr = 0, 0, true
+        for k in pairs(v) do
+            count = count + 1
+            if type(k) == "number" and k >= 1 and math.floor(k) == k then
+                if k > maxIdx then maxIdx = k end
+            else
+                isArr = false
+            end
+        end
+        if isArr and count > 0 and maxIdx == count then
+            local parts = {}
+            for i = 1, count do
+                parts[i] = jsonEncodeValue(v[i])
+            end
+            return "[" .. table.concat(parts, ",") .. "]"
+        else
+            local parts = {}
+            for k, val in pairs(v) do
+                if type(k) == "string" and val ~= nil then
+                    parts[#parts + 1] = jsonEscapeStr(k) .. ":" .. jsonEncodeValue(val)
+                end
+            end
+            table.sort(parts)
+            return "{" .. table.concat(parts, ",") .. "}"
+        end
+    end
+    return "null"
+end
+
+function ns.GetFeedbackCounts()
+    local db = ns.EnsureDB()
+    local total, unshared = 0, 0
+    for i = 1, #db.feedback do
+        local e = db.feedback[i]
+        if type(e) == "table" and e.note and e.note ~= "" then
+            total = total + 1
+            if not e.submitted then
+                unshared = unshared + 1
+            end
+        end
+    end
+    return unshared, total
+end
+
+function ns.BuildFeedbackExportString(includeCharName, includeAlreadySubmitted)
+    local db = ns.EnsureDB()
+    local addonVer = ns.GetAddonVersion()
+    local notes = {}
+    local includedIds = {}
+
+    -- Collect up to 50 most recent matching feedback notes
+    for i = #db.feedback, 1, -1 do
+        local e = db.feedback[i]
+        if type(e) == "table" and e.note and e.note ~= "" then
+            if includeAlreadySubmitted or not e.submitted then
+                local item = {
+                    id = ns.SafeStr(e.id, string.format("%d-%d", time(), i)),
+                    note = ns.SafeStr(e.note, ""),
+                    at = ns.SafeStr(e.at, ""),
+                    zone = ns.SafeStr(e.zone, ""),
+                    race = ns.SafeStr(e.race, ""),
+                    class = ns.SafeStr(e.class, ""),
+                    level = ns.SafeNum(e.level, 0),
+                    attitude = ns.SafeStr(e.attitude, ""),
+                    lastQuip = ns.SafeStr(e.lastQuip, ""),
+                    lastMode = ns.SafeStr(e.lastMode, ""),
+                    lastReason = ns.SafeStr(e.lastReason, ""),
+                    addonVersion = addonVer,
+                }
+                if includeCharName and e.char and e.char ~= "" then
+                    item.char = ns.SafeStr(e.char, "")
+                end
+                notes[#notes + 1] = item
+                includedIds[#includedIds + 1] = item.id
+                if #notes >= 50 then break end
+            end
+        end
+    end
+
+    if #notes == 0 then
+        return "", 0, includedIds
+    end
+
+    -- Reverse so notes stay chronological
+    local ordered = {}
+    for i = #notes, 1, -1 do
+        ordered[#ordered + 1] = notes[i]
+    end
+
+    local bundle = {
+        exportVersion = 1,
+        addonVersion = addonVer,
+        generatedAt = date and date("!%Y-%m-%dT%H:%M:%SZ") or tostring(time()),
+        notes = ordered,
+    }
+
+    local jsonStr = nil
+    if C_EncodingUtil and C_EncodingUtil.SerializeJSON then
+        local ok, res = pcall(C_EncodingUtil.SerializeJSON, bundle)
+        if ok and type(res) == "string" and res ~= "" then
+            jsonStr = res
+        end
+    end
+    if not jsonStr then
+        jsonStr = jsonEncodeValue(bundle)
+    end
+
+    local payloadBytes = jsonStr
+    if C_EncodingUtil and C_EncodingUtil.CompressString and Enum and Enum.CompressionMethod and Enum.CompressionMethod.Deflate then
+        local level = (Enum.CompressionLevel and Enum.CompressionLevel.Default) or 1
+        local ok, compressed = pcall(C_EncodingUtil.CompressString, jsonStr, Enum.CompressionMethod.Deflate, level)
+        if ok and type(compressed) == "string" and compressed ~= "" then
+            payloadBytes = compressed
+        end
+    end
+
+    local b64 = nil
+    if C_EncodingUtil and C_EncodingUtil.EncodeBase64 then
+        local ok, res = pcall(C_EncodingUtil.EncodeBase64, payloadBytes)
+        if ok and type(res) == "string" and res ~= "" then
+            b64 = res
+        end
+    end
+    if not b64 then
+        b64 = base64Encode(payloadBytes)
+    end
+
+    local encoded = ns.FEEDBACK_EXPORT_PREFIX .. b64 .. ns.FEEDBACK_EXPORT_SUFFIX
+    return encoded, #ordered, includedIds
+end
+
+function ns.MarkFeedbackSubmitted(ids)
+    local db = ns.EnsureDB()
+    local lookup = nil
+    if type(ids) == "table" and #ids > 0 then
+        lookup = {}
+        for i = 1, #ids do
+            lookup[ids[i]] = true
+        end
+    end
+    local stamp = date and date("%Y-%m-%d %H:%M:%S") or tostring(time())
+    local marked = 0
+    for i = 1, #db.feedback do
+        local e = db.feedback[i]
+        if type(e) == "table" and not e.submitted then
+            if not lookup or lookup[e.id] then
+                e.submitted = true
+                e.submittedAt = stamp
+                marked = marked + 1
+            end
+        end
+    end
+    return marked
+end
+
+-- =========================================================================
 -- SELECTABLE PER-CHARACTER ATTITUDES (Auto (Race), All 9 Races, & Neutral)
 --   Race = WHAT you talk about; Attitude = HOW you phrase it (vocab/cadence)
 -- =========================================================================
@@ -3033,6 +3261,12 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "cannibalize" or cmd == "cann" or cmd == "corpse" then
         local line = ns.GenerateCannibalizeLine()
         ns.SpeakLine(line, true, "cannibalize")
+    elseif cmd == "share" or cmd == "sharefeedback" or cmd == "exportfeedback" then
+        if ns.ToggleShareFeedbackPanel then
+            ns.ToggleShareFeedbackPanel()
+        else
+            ns.Print("Share Feedback UI is unavailable right now.")
+        end
     elseif cmd == "feedback" or cmd == "fb" or cmd == "bug" or cmd == "note" then
         local note = (arg or ""):gsub("^%s*(.-)%s*$", "%1")
         if note == "" then
@@ -3041,10 +3275,14 @@ SlashCmdList["QUIP"] = function(msg)
             else
                 ns.Print("Usage: /quip feedback <your note>")
             end
+        elseif note:lower() == "share" or note:lower() == "export" then
+            if ns.ToggleShareFeedbackPanel then
+                ns.ToggleShareFeedbackPanel()
+            end
         else
             local entry = ns.AddFeedbackNote(note)
             if entry then
-                ns.Print("Saved feedback |cff10b981#" .. entry.id .. "|r (auto-picked up after /reload or logout): " .. entry.note)
+                ns.Print("Saved feedback |cff10b981#" .. entry.id .. "|r — type |cffffffff/quip share|r anytime to send it to quippy.wildbrain.dev!")
             end
         end
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
@@ -3157,6 +3395,7 @@ SlashCmdList["QUIP"] = function(msg)
         ns.Print("  /quip campfire|data|starter|rp|food|eat|drink|poly|hearth|travel|flight|transport|zep|boat|tram|sleep|ah|inn|heal|buff|death [killer|fall|drown]|cannibalize|skill <name> <rank>|ding <lvl>")
         ns.Print("  /quip attitude [auto|human|dwarf|nightelf|gnome|skyborne|orc|undead|tauren|troll|neutral] - Open Attitude pane or switch voice")
         ns.Print("  /quip feedback [note] - Save feedback in-game (empty opens feedback box)")
+        ns.Print("  /quip share           - Copy an export code to share feedback at quippy.wildbrain.dev")
         ns.Print("  /quip stats | resetstats | count | channel <SAY|PARTY|EMOTE|SELF> | cooldown <s> | toggle")
     end
 end
