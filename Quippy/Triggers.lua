@@ -2714,6 +2714,7 @@ local HOT_OR_SHIELD_PATTERNS = {
 }
 
 local RANDO_BUFF_EXACT = {
+    -- Long-duration helpful buffs ONLY (no short utility buffs, shields, or HoTs)
     ["blessing of kings"] = true,
     ["greater blessing of kings"] = true,
     ["blessing of might"] = true,
@@ -2726,12 +2727,10 @@ local RANDO_BUFF_EXACT = {
     ["greater blessing of light"] = true,
     ["blessing of salvation"] = true,
     ["greater blessing of salvation"] = true,
-    ["blessing of freedom"] = true,
     ["arcane intellect"] = true,
     ["arcane brilliance"] = true,
     ["dampen magic"] = true,
     ["amplify magic"] = true,
-    ["slow fall"] = true,
     ["power word: fortitude"] = true,
     ["prayer of fortitude"] = true,
     ["divine spirit"] = true,
@@ -2739,14 +2738,9 @@ local RANDO_BUFF_EXACT = {
     ["shadow protection"] = true,
     ["prayer of shadow protection"] = true,
     ["fear ward"] = true,
-    ["levitate"] = true,
-    ["power word: shield"] = true,
-    ["renew"] = true,
     ["mark of the wild"] = true,
     ["gift of the wild"] = true,
     ["thorns"] = true,
-    ["rejuvenation"] = true,
-    ["regrowth"] = true,
     ["unending breath"] = true,
     ["detect invisibility"] = true,
     ["detect lesser invisibility"] = true,
@@ -2849,6 +2843,7 @@ local function snapshotCurrentHelpfulAuras()
     end
 end
 
+-- Silently record party/raid heals for career stats only (never auto-quip on party heals!)
 local function onPartyHealDetected(healerName, spellName, kind)
     if not healerName or healerName == "" then return end
     local myName = ns.SafeStr(UnitName("player"), ""):gsub("%-.*$", "")
@@ -2865,28 +2860,9 @@ local function onPartyHealDetected(healerName, spellName, kind)
         local _, stats = ns.EnsureDB()
         stats.partyHealsReceived = (stats.partyHealsReceived or 0) + 1
     end
-
-    if not isTriggerEnabled("partyheal") then return end
-
-    -- Never pop mid-combat toast spam: queue a heartfelt post-combat thank-you!
-    if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
-        pendingCombatHeal = { healer = healerName, spell = spellName or "", at = now }
-        return
-    end
-
-    if (now - lastPartyHealQuipAt) < 75 then return end
-    if not tryConsumeGlobalCooldown() then return end
-
-    lastPartyHealQuipAt = now
-    local line = ns.GeneratePartyHealLine(healerName, spellName, kind or "direct")
-    local reason = "Healed by party member " .. healerName
-    if spellName and spellName ~= "" then
-        reason = reason .. " (" .. spellName .. ")"
-    end
-    ns.SpeakLine(line, false, "partyheal", reason)
 end
 
-local function fireRandoBuffQuip(buffName, bufferName)
+local function fireRandoBuffQuip(buffName, bufferName, kind)
     if not isTriggerEnabled("randobuff") then return end
     if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
     local now = time()
@@ -2894,8 +2870,14 @@ local function fireRandoBuffQuip(buffName, bufferName)
     lastRandoBuffQuipAt = now
     lastAutoQuipAt = now
 
-    local line = ns.GenerateRandoBuffLine(buffName, bufferName)
-    local reason = "Drive-by buff: " .. (buffName or "Blessing")
+    local line
+    if kind == "heal" and bufferName and bufferName ~= "" then
+        line = ns.GeneratePartyHealLine(bufferName, buffName, "direct")
+    else
+        line = ns.GenerateRandoBuffLine(buffName, bufferName)
+    end
+    local prefix = (kind == "heal") and "Stranger heal: " or "Drive-by buff: "
+    local reason = prefix .. (buffName or "Blessing")
     if bufferName and bufferName ~= "" then
         reason = reason .. " from " .. bufferName
     else
@@ -2904,10 +2886,10 @@ local function fireRandoBuffQuip(buffName, bufferName)
     ns.SpeakLine(line, false, "randobuff", reason)
 end
 
-local function onRandoBuffDetected(buffName, bufferName)
+local function onRandoBuffDetected(buffName, bufferName, kind)
     if not buffName or buffName == "" then return end
     local now = time()
-    ns.lastRandoBuff = { buff = buffName, buffer = bufferName or "" }
+    ns.lastRandoBuff = { buff = buffName, buffer = bufferName or "", kind = kind or "buff" }
     if (now - lastRandoBuffCountAt) >= 4 then
         lastRandoBuffCountAt = now
         local _, stats = ns.EnsureDB()
@@ -2917,21 +2899,21 @@ local function onRandoBuffDetected(buffName, bufferName)
     if not isTriggerEnabled("randobuff") then return end
 
     if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
-        pendingRandoBuff = { buff = buffName, buffer = bufferName or "", at = now }
+        pendingRandoBuff = { buff = buffName, buffer = bufferName or "", kind = kind or "buff", at = now }
         return
     end
 
     if (now - lastRandoBuffQuipAt) < 45 then return end
-    -- Brief 1.2s debounce so multi-buff chains (Fortitude + Spirit + Shield) pop ONCE cleanly
+    -- Brief 1.2s debounce so multi-buff chains (Fortitude + Spirit) pop ONCE cleanly
     if randoBuffDebounceTimer then return end
-    local capBuff, capBuffer = buffName, bufferName or ""
+    local capBuff, capBuffer, capKind = buffName, bufferName or "", kind or "buff"
     randoBuffDebounceTimer = C_Timer.NewTimer(1.2, function()
         randoBuffDebounceTimer = nil
-        fireRandoBuffQuip(capBuff, capBuffer)
+        fireRandoBuffQuip(capBuff, capBuffer, capKind)
     end)
 end
 
--- Track self-casts + party/raid healer/buffer casts (100% taint-free, no combat log!)
+-- Track self-casts + party/raid casts (to suppress group spam) + non-party stranger direct heals!
 local function handleUnitSpellCast(_, unit, _, spellID)
     if ns.IsSecret(unit) or type(unit) ~= "string" then return end
     local id = ns.SafeNum(spellID, 0)
@@ -2951,23 +2933,36 @@ local function handleUnitSpellCast(_, unit, _, spellID)
         lastPlayerSpellCastLow = low
         return
     end
-
-    if not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
     if UnitIsUnit and UnitIsUnit(unit, "player") then return end
 
-    if isRandoBuffName(low) then
-        recentPartyBuffCasts[low] = gt
+    -- Party / Raid member: record cast timestamp so their buffs/HoTs NEVER trigger stranger thanks,
+    -- and track party heals silently for career stats without auto-quipping!
+    if unit:match("^party%d+$") or unit:match("^raid%d+$") or isGroupUnitToken(unit) then
+        if isRandoBuffName(low) or isHotOrShieldName(low) then
+            recentPartyBuffCasts[low] = gt
+        end
+        if isPartyHealSpellName(low) then
+            local casterName = cleanUnitName(unit)
+            if casterName ~= "" then
+                local isHot = isHotOrShieldName(low)
+                recentPartyHealCast = { healer = casterName, spell = sName, isHot = isHot, at = gt }
+                local tgt = unit .. "target"
+                if UnitExists and UnitExists(tgt) and UnitIsUnit and UnitIsUnit(tgt, "player") then
+                    onPartyHealDetected(casterName, sName, isHot and "hot" or "direct")
+                end
+            end
+        end
+        return
     end
 
-    if isPartyHealSpellName(low) then
-        local casterName = cleanUnitName(unit)
-        if casterName ~= "" then
-            local isHot = isHotOrShieldName(low)
-            recentPartyHealCast = { healer = casterName, spell = sName, isHot = isHot, at = gt }
-            -- Direct target attribution when the healer is targeting us
+    -- Non-party friendly player casting a direct heal on us (target / mouseover / nameplate)!
+    if isPartyHealSpellName(low) and UnitIsPlayer and UnitIsFriend then
+        local okP, isPl = pcall(UnitIsPlayer, unit)
+        local okF, isFr = pcall(UnitIsFriend, "player", unit)
+        if okP and okF and not ns.IsSecret(isPl) and not ns.IsSecret(isFr) and isPl and isFr then
             local tgt = unit .. "target"
             if UnitExists and UnitExists(tgt) and UnitIsUnit and UnitIsUnit(tgt, "player") then
-                onPartyHealDetected(casterName, sName, isHot and "hot" or "direct")
+                onRandoBuffDetected(sName, cleanUnitName(unit), "heal")
             end
         end
     end
@@ -3067,7 +3062,7 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
             return
         end
 
-        -- Party / Raid member source?
+        -- Party / Raid member source? Never auto-quip on party heals or party buffs!
         local srcSafe = (src and not ns.IsSecret(src) and type(src) == "string") and src or nil
         if srcSafe and isGroupUnitToken(srcSafe) then
             if isHot then
@@ -3079,21 +3074,29 @@ ns.RegisterEvent("UNIT_AURA", function(_, unit)
             return
         end
 
-        -- Even when sourceUnit is nil, skip if a party/raid member just cast this buff
-        if IsInGroup and IsInGroup() and recentPartyBuffCasts[low] and (gt - recentPartyBuffCasts[low]) <= 2.5 then
+        -- Even when sourceUnit is nil, skip if a party/raid member just cast this buff or HoT
+        if IsInGroup and IsInGroup() and recentPartyBuffCasts[low] and (gt - recentPartyBuffCasts[low]) <= 3.0 then
             return
         end
 
-        -- Genuine passing stranger (rando) drive-by buff!
-        if isBuff then
-            local bufferName = ""
-            if srcSafe and UnitIsPlayer then
-                local okP, isPl = pcall(UnitIsPlayer, srcSafe)
-                if okP and not ns.IsSecret(isPl) and isPl then
-                    bufferName = cleanUnitName(srcSafe)
-                end
+        local bufferName = ""
+        if srcSafe and UnitIsPlayer then
+            local okP, isPl = pcall(UnitIsPlayer, srcSafe)
+            if okP and not ns.IsSecret(isPl) and isPl then
+                bufferName = cleanUnitName(srcSafe)
             end
-            onRandoBuffDetected(name, bufferName)
+        end
+
+        -- Genuine passing stranger (non-party) LONG buff!
+        if isBuff then
+            onRandoBuffDetected(name, bufferName, "buff")
+        -- Passing stranger (non-party) HoT/shield heal!
+        -- When grouped, only fire if we explicitly know the caster is outside our party/raid (never guess on nil source in a group!).
+        elseif isHot then
+            local inGroup = IsInGroup and IsInGroup()
+            if (not inGroup) or (srcSafe ~= nil) then
+                onRandoBuffDetected(name, bufferName, "heal")
+            end
         end
     end
 
@@ -3141,27 +3144,11 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
             pendingRandoBuff = nil
             return
         end
-        if pendingCombatHeal then
-            local ph = pendingCombatHeal
-            pendingCombatHeal = nil
-            if (now - ph.at) <= 60 and isTriggerEnabled("partyheal") and (now - lastPartyHealQuipAt) >= 75 then
-                lastPartyHealQuipAt = now
-                lastAutoQuipAt = now
-                pendingRandoBuff = nil
-                local line = ns.GeneratePartyHealLine(ph.healer, ph.spell, "combat")
-                local reason = "Kept alive in combat by " .. ph.healer
-                if ph.spell and ph.spell ~= "" then
-                    reason = reason .. " (" .. ph.spell .. ")"
-                end
-                ns.SpeakLine(line, false, "partyheal", reason)
-                return
-            end
-        end
         if pendingRandoBuff then
             local rb = pendingRandoBuff
             pendingRandoBuff = nil
             if (now - rb.at) <= 45 then
-                fireRandoBuffQuip(rb.buff, rb.buffer)
+                fireRandoBuffQuip(rb.buff, rb.buffer, rb.kind)
             end
         end
     end)
@@ -3941,7 +3928,6 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]" },
         { key = "levelup",        label = "Level-Ups (Ding!)" },
         { key = "innbind",        label = "New Inn Home (Bind)" },
-        { key = "partyheal",      label = "Party Member Heals You" },
         { key = "campplace",      label = "Placing Campfire & Features" },
         { key = "polymorph",      label = "Polymorph Casts" },
         { key = "questready",     label = "Quest Ready to Turn In" },
@@ -3949,7 +3935,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "skillup",        label = "Skill-Ups & Milestones" },
         { key = "sleepingbag",    label = "Sleeping Bag (20s)" },
         { key = "emotes",         label = "Social Emotes (/dance...)" },
-        { key = "randobuff",      label = "Stranger Drive-By Buffs" },
+        { key = "randobuff",      label = "Stranger Buffs & Heals (/yell)" },
         { key = "death",          label = "Upon Death (1,000+ lines)" },
         { key = "food",           label = "Well-Fed (+5% XP) Feast" },
     }
