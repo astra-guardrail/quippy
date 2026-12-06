@@ -390,7 +390,8 @@ local function applySecureMacro(btn, line)
     local isDead = UnitIsDeadOrGhost and (UnitIsDeadOrGhost("player") and true or false) or false
 
     -- WoW blocks /s, /y, and /e while dead: use /ra or /p in a group, or local echo when solo
-    if isDead and (ch == "SAY" or ch == "EMOTE" or pendingMode == "honorkill" or pendingMode == "randobuff") then
+    local partyFallbackToSay = (ch == "PARTY") and not (ns.IsInStandardParty and ns.IsInStandardParty())
+    if isDead and (ch == "SAY" or ch == "EMOTE" or partyFallbackToSay or pendingMode == "honorkill" or pendingMode == "randobuff") then
         if IsInRaid and IsInRaid() then
             btn:SetAttribute("type", "macro")
             btn:SetAttribute("macrotext", "/ra " .. clean)
@@ -429,9 +430,15 @@ local function applySecureMacro(btn, line)
         btn:SetAttribute("macrotext", "/e " .. clean)
         if btn.label then btn.label:SetText("Emote") end
     elseif ch == "PARTY" then
-        btn:SetAttribute("type", "macro")
-        btn:SetAttribute("macrotext", "/p " .. clean)
-        if btn.label then btn.label:SetText("Party") end
+        if ns.IsInStandardParty and ns.IsInStandardParty() then
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("macrotext", "/p " .. clean)
+            if btn.label then btn.label:SetText("Party") end
+        else
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("macrotext", "/s " .. clean)
+            if btn.label then btn.label:SetText("Say") end
+        end
     else
         btn:SetAttribute("type", nil)
         btn:SetAttribute("macrotext", nil)
@@ -1027,8 +1034,9 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
             showToast(line, mode, nil)
             return
         end
-        if ch == "PARTY" and (not IsInGroup or not IsInGroup()) then
-            ns.Print('"' .. line .. '"')
+        -- If channel is PARTY but player is not in a real party, fall back cleanly to the /say toast
+        if ch == "PARTY" and not (ns.IsInStandardParty and ns.IsInStandardParty()) then
+            showToast(line, mode or "campfire", nil)
             return
         end
         -- For manual slash commands on SAY, open the toast so 1 click uses Blizzard's native /s macro
@@ -4814,6 +4822,9 @@ ns.RegisterEvent("GROUP_ROSTER_UPDATE", function()
         end
     end
     wasInPartyMode = inParty
+    if toastFrame and toastFrame:IsShown() and pendingLine and not InCombatLockdown() then
+        updateToastButtons(toastFrame, pendingLine)
+    end
 
     if not inParty and not (IsInRaid and IsInRaid()) then return end
     C_Timer.After(3.0, broadcastVersionToPeers)
