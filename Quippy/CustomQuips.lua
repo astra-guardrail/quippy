@@ -31,6 +31,7 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "travel",      label = "On the Road" },
     { key = "partyheal",   label = "Party Heal" },
     { key = "pettrain",    label = "Pet Training" },
+    { key = "campplace",   label = "Placing Camp / Features" },
     { key = "polymorph",   label = "Polymorph" },
     { key = "questprog",   label = "Quest Progress" },
     { key = "questready",  label = "Quest Turn-In" },
@@ -112,6 +113,11 @@ local TRIGGER_ALIASES = {
     ["trek"] = "autorun",
     ["longrun"] = "autorun",
     ["following"] = "follow",
+    ["camp"] = "campplace",
+    ["placecamp"] = "campplace",
+    ["campfeature"] = "campplace",
+    ["camptent"] = "campplace",
+    ["campchair"] = "campplace",
 }
 
 function ns.NormalizeCustomTriggerKey(key)

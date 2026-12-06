@@ -112,6 +112,7 @@ function ns.NewDefaultSettings()
             honorkillguild = true,
             training = true,
             bosskill = true,
+            campplace = true,
         },
         skillSteps = {
             gathering = 1,
@@ -132,7 +133,7 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true, honorkillguild = true, training = true, bosskill = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true, honorkillguild = true, training = true, bosskill = true, campplace = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -155,6 +156,7 @@ function ns.EnsureDB()
         if s.triggers.honorkillguild == nil then s.triggers.honorkillguild = true end
         if s.triggers.training == nil then s.triggers.training = true end
         if s.triggers.bosskill == nil then s.triggers.bosskill = true end
+        if s.triggers.campplace == nil then s.triggers.campplace = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -3241,6 +3243,71 @@ function ns.GenerateBossKillLine(bossNameOverride)
     return boss .. " has fallen—time to catch our breath and divide the spoils!", "bosskill"
 end
 
+-- =========================================================================
+-- CAMPFIRE & CAMP FEATURE PLACEMENT QUIPS (1,700 lines across 10 Attitudes)
+--   50 bespoke lines for placing a Campfire + 10 each for all 12 WoW Forever
+--   profession camp features (supporting Tier 1, Tier 2 & Tier 3 upgrades!)
+-- =========================================================================
+
+ns.CAMP_FEATURE_KEYS = {
+    "CAMP_TENT", "CAMP_CHAIR", "SHARPENING_WHEEL", "LODESTONE",
+    "INCENSE_CANDLE", "MANA_WELL", "FIRST_AID_KIT", "FISH_BOWL",
+    "ENCHANTED_LUTE", "FACTION_BANNER", "REAGENT_BOT", "COOKIES_FEAST",
+}
+
+ns.CAMP_FEATURE_DEFAULTS = {
+    CAMPFIRE         = "Basic Campfire",
+    CAMP_TENT        = "Camp Tent",
+    CAMP_CHAIR       = "Camp Chair",
+    SHARPENING_WHEEL = "Sharpening Wheel",
+    LODESTONE        = "Lodestone",
+    INCENSE_CANDLE   = "Incense Candle",
+    MANA_WELL        = "Mana Well",
+    FIRST_AID_KIT    = "First Aid Kit",
+    FISH_BOWL        = "Fish Bowl",
+    ENCHANTED_LUTE   = "Enchanted Lute",
+    FACTION_BANNER   = "Faction Banner",
+    REAGENT_BOT      = "Reagent Bot",
+    COOKIES_FEAST    = "Cookie's Feast",
+}
+
+function ns.GenerateCampPlaceLine(featureKey, featureNameOverride)
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    local fKey = (type(featureKey) == "string" and featureKey ~= "") and featureKey:upper() or nil
+    if not fKey or not ns.CAMP_FEATURE_DEFAULTS[fKey] then
+        if math.random() < 0.45 then
+            fKey = "CAMPFIRE"
+        else
+            fKey = ns.CAMP_FEATURE_KEYS[math.random(#ns.CAMP_FEATURE_KEYS)]
+        end
+    end
+    local fName = (type(featureNameOverride) == "string" and featureNameOverride ~= "")
+        and featureNameOverride or (ns.CAMP_FEATURE_DEFAULTS[fKey] or "Campfire")
+
+    ctx.raw.campFeature = fName
+    ctx.tokens.campFeature = fName
+    ns.lastCampPlaceContext = { key = fKey, name = fName }
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("campplace", ctx)
+        if cLine then return cLine, "campplace" end
+    end
+
+    local attPool = ns.CampPlaceQuips and (ns.CampPlaceQuips[att] or ns.CampPlaceQuips.NEUTRAL)
+    local bucket = attPool and attPool[fKey]
+    if (not bucket or #bucket == 0) and ns.CampPlaceQuips and ns.CampPlaceQuips.NEUTRAL then
+        bucket = ns.CampPlaceQuips.NEUTRAL[fKey]
+    end
+    local line = ns.PickTemplatedLine(bucket, ctx)
+    if line then return line, "campplace" end
+    if fKey == "CAMPFIRE" then
+        return "Fire is lit—gather round and warm your hands!", "campplace"
+    end
+    return fName .. " is set up by the fire—help yourselves, travelers!", "campplace"
+end
+
 -- Count all loaded speech lines across every module
 function ns.CountTotalLines()
     local total = 0
@@ -3299,6 +3366,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.ClassTrainingQuips)
     total = total + countTbl(ns.PetTrainingQuips)
     total = total + countTbl(ns.BossKillQuips)
+    total = total + countTbl(ns.CampPlaceQuips)
     total = total + #(ns.HonorKillGuildQuips or {})
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
@@ -3634,6 +3702,25 @@ SlashCmdList["QUIP"] = function(msg)
     elseif cmd == "campfire" or cmd == "fire" then
         local line = ns.GenerateCampfireLine()
         ns.SpeakLine(line, true, "campfire")
+    elseif cmd == "camp" or cmd == "campplace" or cmd == "placecamp" or cmd == "campfeature" then
+        local a = (arg or ""):lower():gsub("^%s*(.-)%s*$", "%1")
+        local fKey = nil
+        if a == "fire" or a == "campfire" then fKey = "CAMPFIRE"
+        elseif a:find("tent") then fKey = "CAMP_TENT"
+        elseif a:find("chair") then fKey = "CAMP_CHAIR"
+        elseif a:find("wheel") or a:find("sharp") or a:find("anvil") then fKey = "SHARPENING_WHEEL"
+        elseif a:find("lode") or a:find("stone") then fKey = "LODESTONE"
+        elseif a:find("candle") or a:find("incense") then fKey = "INCENSE_CANDLE"
+        elseif a:find("mana") or a:find("well") then fKey = "MANA_WELL"
+        elseif a:find("aid") or a:find("kit") then fKey = "FIRST_AID_KIT"
+        elseif a:find("fish") or a:find("bowl") then fKey = "FISH_BOWL"
+        elseif a:find("lute") then fKey = "ENCHANTED_LUTE"
+        elseif a:find("banner") then fKey = "FACTION_BANNER"
+        elseif a:find("bot") or a:find("reagent") or a:find("repair") then fKey = "REAGENT_BOT"
+        elseif a:find("feast") or a:find("cookie") then fKey = "COOKIES_FEAST"
+        end
+        local line = ns.GenerateCampPlaceLine(fKey)
+        ns.SpeakLine(line, true, "campplace")
     elseif cmd == "data" then
         local line = ns.GenerateCampfireLine("data")
         ns.SpeakLine(line, true, "campfire")

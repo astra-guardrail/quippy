@@ -206,6 +206,7 @@ local TRIGGER_LABELS = {
     training    = "Class Training",
     pettrain    = "Pet Training",
     bosskill    = "Boss Kill!",
+    campplace   = "Placing Camp",
     cannibalize = "Cannibalize",
 }
 
@@ -232,6 +233,7 @@ local SELECTABLE_TYPES = {
     { key = "travel",      label = "On the Road" },
     { key = "partyheal",   label = "Party Heal" },
     { key = "pettrain",    label = "Pet Training" },
+    { key = "campplace",   label = "Placing Camp / Features" },
     { key = "polymorph",   label = "Polymorph" },
     { key = "questprog",   label = "Quest Progress" },
     { key = "questready",  label = "Quest Turn-In" },
@@ -328,6 +330,9 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "bosskill" then
         local bc = isReroll and ns.lastBossKillContext or nil
         return ns.GenerateBossKillLine(bc and bc.boss or nil)
+    elseif mode == "campplace" then
+        local cc = isReroll and ns.lastCampPlaceContext or nil
+        return ns.GenerateCampPlaceLine(cc and cc.key or nil, cc and cc.name or nil)
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -3937,6 +3942,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "levelup",        label = "Level-Ups (Ding!)" },
         { key = "innbind",        label = "New Inn Home (Bind)" },
         { key = "partyheal",      label = "Party Member Heals You" },
+        { key = "campplace",      label = "Placing Campfire & Features" },
         { key = "polymorph",      label = "Polymorph Casts" },
         { key = "questready",     label = "Quest Ready to Turn In" },
         { key = "questprog",      label = "Quest Slay / Collect" },
@@ -4822,6 +4828,153 @@ ns.RegisterEvent("GROUP_ROSTER_UPDATE", function()
     if not inParty and not (IsInRaid and IsInRaid()) then return end
     C_Timer.After(3.0, broadcastVersionToPeers)
 end)
+
+-- =========================================================================
+-- CAMPFIRE & CAMP FEATURE PLACEMENT DETECTOR (100% taint-free, zero CLEU!)
+--   Detects placing Basic/Journeyman/Expert Campfire + all 12 WoW Forever
+--   profession camp features (Tier 1, Tier 2 & Tier 3 upgrades).
+--   Guards against false triggers when batch-crafting kits at a profession UI!
+-- =========================================================================
+;(function()
+    local C = {
+        lastCraftAt = 0,
+        lastFiredByKey = {},
+        -- Known WoW Forever crafting recipe spellIDs (crafting the kit, NOT placing it!)
+        craftRecipeIDs = {
+            [1229737] = true, -- craft Basic Campfire Kit
+            [1229432] = true, -- craft Camp Tent
+            [1229517] = true, -- craft Camp Chair
+            [1230117] = true, -- craft First Aid Kit
+            [1229705] = true, -- craft Incense Candle
+            [1230161] = true, -- craft Lodestone
+            [1230564] = true, -- craft Mana Well
+            [1230171] = true, -- craft Sharpening Wheel
+        },
+    }
+
+    local function classifyCampPlacement(spellName, spellID)
+        if spellID == 818 then
+            return "CAMPFIRE", "Basic Campfire"
+        end
+        if type(spellName) ~= "string" or spellName == "" then return nil, nil end
+        local low = spellName:lower()
+
+        -- Clean display name (strip leading "Place " / "Build " / "Set Up " / "Deploy " / "Light ")
+        local cleanName = spellName
+            :gsub("^[Pp]lace%s+", "")
+            :gsub("^[Bb]uild%s+", "")
+            :gsub("^[Ss]et%s+[Uu]p%s+", "")
+            :gsub("^[Dd]eploy%s+", "")
+            :gsub("^[Ll]ight%s+", "")
+            :gsub("%s+[Kk]it$", "")
+
+        -- 1. Campfire itself (Basic / Journeyman / Expert / Cooking Fire)
+        if low:find("campfire", 1, true) or low:find("cooking fire", 1, true) then
+            return "CAMPFIRE", cleanName ~= "" and cleanName or "Campfire"
+        end
+        -- 2. Leatherworking: Camp Tent / Tanning Rack / Sewing Machine
+        if low:find("camp tent", 1, true) or low:find("tanning rack", 1, true) or low:find("sewing machine", 1, true) then
+            return "CAMP_TENT", cleanName
+        end
+        -- 3. Skinning: Camp Chair / Field Guide / Trapper's Workbench
+        if low:find("camp chair", 1, true) or low:find("trapper's workbench", 1, true) or low:find("trappers workbench", 1, true) or low:find("field guide", 1, true) then
+            return "CAMP_CHAIR", cleanName
+        end
+        -- 4. Blacksmithing: Sharpening Wheel / Camp Anvil / Portable Anvil
+        if low:find("sharpening wheel", 1, true) or low:find("camp anvil", 1, true) or low:find("portable anvil", 1, true) or low == "anvil" or low == "place anvil" then
+            return "SHARPENING_WHEEL", cleanName
+        end
+        -- 5. Mining: Lodestone / Rock Garden / Molten Foundry
+        if low:find("lodestone", 1, true) or low:find("rock garden", 1, true) or low:find("molten foundry", 1, true) then
+            return "LODESTONE", cleanName
+        end
+        -- 6. Herbalism: Incense Candle / Greenhouse / Seed Hybridizer
+        if low:find("incense candle", 1, true) or low:find("greenhouse", 1, true) or low:find("seed hybridizer", 1, true) then
+            return "INCENSE_CANDLE", cleanName
+        end
+        -- 7. Alchemy: Mana Well / Fermenter / Alchemy Lab
+        if low:find("mana well", 1, true) or low:find("fermenter", 1, true) or low:find("alchemy lab", 1, true) then
+            return "MANA_WELL", cleanName
+        end
+        -- 8. First Aid: First Aid Kit / Toxin Study / Toxicology Paper / Plague Doctor's Laboratory
+        if low:find("first aid kit", 1, true) or low:find("toxin study", 1, true) or low:find("toxicology", 1, true) or low:find("plague doctor", 1, true) then
+            return "FIRST_AID_KIT", cleanName
+        end
+        -- 9. Fishing: Fish Bowl / Fishing Bowl / Fishing Rack / Fishing Hut
+        if low:find("fish bowl", 1, true) or low:find("fishing bowl", 1, true) or low:find("fishing rack", 1, true) or low:find("fishing hut", 1, true) then
+            return "FISH_BOWL", cleanName
+        end
+        -- 10. Enchanting: Enchanted Lute / Arcane Salvager / Arcane Forge
+        if low:find("enchanted lute", 1, true) or low:find("arcane salvager", 1, true) or low:find("arcane forge", 1, true) then
+            return "ENCHANTED_LUTE", cleanName
+        end
+        -- 11. Tailoring: Faction Banner / Horde Banner / Alliance Banner / Spinning Wheel / Camp Loom
+        if low:find("faction banner", 1, true) or low:find("horde banner", 1, true) or low:find("alliance banner", 1, true)
+            or low:find("spinning wheel", 1, true) or low:find("camp loom", 1, true) or low == "loom" or low == "place loom" then
+            return "FACTION_BANNER", cleanName
+        end
+        -- 12. Engineering: Reagent Bot / Repair Bot / Anarchist's Workbench
+        if low:find("reagent bot", 1, true) or low:find("repair bot", 1, true) or low:find("anarchist's workbench", 1, true) or low:find("anarchists workbench", 1, true) then
+            return "REAGENT_BOT", cleanName
+        end
+        -- 13. Cooking: Cookie's Feast / Camp Feast
+        if low:find("cookie's feast", 1, true) or low:find("cookies feast", 1, true) or low:find("camp feast", 1, true) then
+            return "COOKIES_FEAST", cleanName
+        end
+        return nil, nil
+    end
+
+    ns.RegisterEvent("CHAT_MSG_LOOT", function(_, msg)
+        if ns.IsSecret(msg) or type(msg) ~= "string" then return end
+        local low = msg:lower()
+        if low:find("you create:", 1, true) or low:find("you receive item:", 1, true) then
+            C.lastCraftAt = GetTime and GetTime() or time()
+        end
+    end)
+
+    ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+        if not ns.isReadyForLiveEvents then return end
+        if ns.IsSecret(unit) or unit ~= "player" then return end
+        local id = ns.SafeNum(spellID, 0)
+        if id > 0 and C.craftRecipeIDs[id] then return end
+
+        local sName = ""
+        if id > 0 then
+            if C_Spell and C_Spell.GetSpellName then
+                sName = ns.SafeStr(C_Spell.GetSpellName(id), "")
+            elseif GetSpellInfo then
+                sName = ns.SafeStr(GetSpellInfo(id), "")
+            end
+        end
+        local fKey, fName = classifyCampPlacement(sName, id)
+        if not fKey then return end
+        if not isTriggerEnabled("campplace") then return end
+
+        local castAt = GetTime and GetTime() or time()
+        local capKey, capName = fKey, fName
+        C_Timer.After(0.28, function()
+            -- Abort if a crafting loot line ("You create:") arrived for this cast!
+            if (C.lastCraftAt >= (castAt - 0.15)) and (C.lastCraftAt <= (castAt + 0.55)) then
+                return
+            end
+            if not isTriggerEnabled("campplace") then return end
+            if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
+
+            local now = time()
+            if C.lastFiredByKey[capKey] and (now - C.lastFiredByKey[capKey]) < 8 then
+                return
+            end
+            C.lastFiredByKey[capKey] = now
+            lastAutoQuipAt = now
+
+            local line = ns.GenerateCampPlaceLine(capKey, capName)
+            local reason = (capKey == "CAMPFIRE")
+                and ("Placed " .. (capName or "Campfire"))
+                or ("Placed camp feature: " .. (capName or "Camp Feature"))
+            ns.SpeakLine(line, false, "campplace", reason)
+        end)
+    end)
+end)()
 
 -- Startup status + peer version check registration
 ns.RegisterEvent("PLAYER_LOGIN", function()
