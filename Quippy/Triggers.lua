@@ -3501,22 +3501,26 @@ ns.RegisterEvent("UI_INFO_MESSAGE", function(_, _, msg)
     local max = tonumber(maxStr) or 0
     if cur <= 0 or max <= 0 then return end
 
-    -- Smart anti-spam cadence: trigger on completion, first drop (for >=4 quests), halfway, or global CD ready
-    local isDone = (cur >= max)
-    local isHalfway = (max >= 4 and cur == math.floor(max / 2))
-    local isFirst = (max >= 4 and cur == 1)
-    local now = time()
-    local cd = (ns.EnsureDB().settings.globalCooldown) or 60
-    if not (isDone or isHalfway or isFirst or (now - lastAutoQuipAt) >= cd) then
-        return
+    -- Strict anti-spam milestones for kill & collection quests:
+    --   1. First one (1/N, for N >= 2)
+    --   2. First hit above halfway (> N/2, once per objective)
+    --   3. Only 1 remaining ((N-1)/N, for N >= 3)
+    -- (Quest completion N/N is handled by Quest Ready to Turn In.)
+    if cur >= max then return end
+    ns._questHalfwayFired = ns._questHalfwayFired or {}
+    local objKey = kind .. ":" .. targetName:lower() .. ":" .. tostring(max)
+    if cur == 1 then
+        ns._questHalfwayFired[objKey] = nil
     end
 
-    -- Wait 0.45s on final objective so QUEST_LOG_UPDATE can fire Quest Ready to Turn In first!
-    if isDone then
-        C_Timer.After(0.45, function()
-            if (time() - lastQuestReadyQuipAt) < 5 or pendingQuestReady then return end
-            fireQuestProgressQuip(kind, targetName, cur, max)
-        end)
+    local isFirst = (max >= 2 and cur == 1)
+    local isOneLeft = (max >= 3 and cur == (max - 1))
+    local isAboveHalf = false
+    if max >= 4 and cur > (max / 2) and cur < (max - 1) and not ns._questHalfwayFired[objKey] then
+        ns._questHalfwayFired[objKey] = true
+        isAboveHalf = true
+    end
+    if not (isFirst or isAboveHalf or isOneLeft) then
         return
     end
 
