@@ -398,7 +398,7 @@ local function applySecureMacro(btn, line)
             btn.deadEchoMode = false
             if btn.label then btn.label:SetText("Raid") end
             return
-        elseif IsInGroup and IsInGroup() then
+        elseif ns.IsInStandardParty and ns.IsInStandardParty() then
             btn:SetAttribute("type", "macro")
             btn:SetAttribute("macrotext", "/p " .. clean)
             btn.deadEchoMode = false
@@ -3470,70 +3470,143 @@ end)
 
 -- Quest progress objective watcher (Slaying & Collection!)
 local function fireQuestProgressQuip(kind, targetName, cur, max)
-    if not isTriggerEnabled("questprog") then return end
+    if not isTriggerEnabled("questprog") then return false end
     local now = time()
     -- Do not double-fire right after a Quest Ready to Turn In toast
-    if (now - lastQuestReadyQuipAt) < 8 then return end
+    if (now - lastQuestReadyQuipAt) < 8 then return false end
     if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
         pendingQuestProg = { kind = kind, target = targetName, cur = cur, max = max, at = now }
-        return
+        return true
     end
-    local isDone = (cur >= max)
-    if not isDone and (now - lastQuestProgQuipAt) < 45 then return end
-    if not isDone and not tryConsumeGlobalCooldown() then return end
+    -- Already strictly gated to 3 milestones (first, above halfway, 1 remaining),
+    -- so use a short 4s anti-collision debounce instead of the 60s global cooldown!
+    if (now - lastQuestProgQuipAt) < 4 then return false end
     lastQuestProgQuipAt = now
     lastAutoQuipAt = now
 
     local line = ns.GenerateQuestProgressLine(kind, targetName, cur, max)
     local reason = string.format("Quest %s: %s (%d/%d)", (kind == "slay") and "Slaying" or "Collection", targetName, cur, max)
     ns.SpeakLine(line, false, "questprog", reason)
+    return true
 end
 
-ns.RegisterEvent("UI_INFO_MESSAGE", function(_, _, msg)
-    if ns.IsSecret(msg) or type(msg) ~= "string" or msg == "" then return end
-    if not isTriggerEnabled("questprog") then return end
+;(function()
+    local prevObjCounts = {}
+    local initialized = false
 
-    local kind, targetName, curStr, maxStr
-    targetName, curStr, maxStr = msg:match("^(.+)%s+slain:%s*(%d+)%s*/%s*(%d+)")
-    if targetName then
-        kind = "slay"
-    else
-        targetName, curStr, maxStr = msg:match("^(.+):%s*(%d+)%s*/%s*(%d+)")
-        if targetName then
-            kind = "collect"
+    local function handleQuestObjectiveMilestone(kind, targetName, cur, max)
+        if not isTriggerEnabled("questprog") then return end
+        if not kind or not targetName or targetName == "" then return end
+        if cur <= 0 or max <= 0 or cur >= max then return end
+
+        ns._questHalfwayFired = ns._questHalfwayFired or {}
+        ns._questLastSeenCur = ns._questLastSeenCur or {}
+        local objKey = kind .. ":" .. targetName:lower() .. ":" .. tostring(max)
+
+        -- Dedupe between UI_INFO_MESSAGE and QUEST_LOG_UPDATE for the same (objective, count)
+        if (ns._questLastSeenCur[objKey] or 0) >= cur then
+            return
+        end
+        ns._questLastSeenCur[objKey] = cur
+        if cur == 1 then
+            ns._questHalfwayFired[objKey] = nil
+        end
+
+        -- Strict anti-spam milestones for kill & collection quests:
+        --   1. First one (1/N, for N >= 2)
+        --   2. First hit above halfway (> N/2, once per objective)
+        --   3. Only 1 remaining ((N-1)/N, for N >= 3)
+        -- (Quest completion N/N is handled by Quest Ready to Turn In.)
+        local isFirst = (max >= 2 and cur == 1)
+        local isOneLeft = (max >= 3 and cur == (max - 1))
+        local isAboveHalf = (max >= 4 and cur > (max / 2) and cur < (max - 1) and not ns._questHalfwayFired[objKey])
+        if not (isFirst or isAboveHalf or isOneLeft) then
+            return
+        end
+
+        if fireQuestProgressQuip(kind, targetName, cur, max) and isAboveHalf then
+            ns._questHalfwayFired[objKey] = true
         end
     end
-    if not kind or not targetName then return end
-    targetName = targetName:gsub("^%s*(.-)%s*$", "%1")
-    local cur = tonumber(curStr) or 0
-    local max = tonumber(maxStr) or 0
-    if cur <= 0 or max <= 0 then return end
 
-    -- Strict anti-spam milestones for kill & collection quests:
-    --   1. First one (1/N, for N >= 2)
-    --   2. First hit above halfway (> N/2, once per objective)
-    --   3. Only 1 remaining ((N-1)/N, for N >= 3)
-    -- (Quest completion N/N is handled by Quest Ready to Turn In.)
-    if cur >= max then return end
-    ns._questHalfwayFired = ns._questHalfwayFired or {}
-    local objKey = kind .. ":" .. targetName:lower() .. ":" .. tostring(max)
-    if cur == 1 then
-        ns._questHalfwayFired[objKey] = nil
+    local function parseQuestProgressText(msg)
+        if type(msg) ~= "string" or msg == "" then return nil, nil, 0, 0 end
+        local targetName, curStr, maxStr
+        -- Format A: "Wastewander Bandit slain: 6/10"
+        targetName, curStr, maxStr = msg:match("^(.+)%s+[Ss]lain:%s*(%d+)%s*/%s*(%d+)")
+        if targetName then return "slay", targetName:gsub("^%s*(.-)%s*$", "%1"), tonumber(curStr) or 0, tonumber(maxStr) or 0 end
+        -- Format B: "6/10 Wastewander Bandits slain"
+        curStr, maxStr, targetName = msg:match("^(%d+)%s*/%s*(%d+)%s+(.+)%s+[Ss]lain%s*$")
+        if targetName then return "slay", targetName:gsub("^%s*(.-)%s*$", "%1"), tonumber(curStr) or 0, tonumber(maxStr) or 0 end
+        -- Format C: "Goretusk Snout: 6/10"
+        targetName, curStr, maxStr = msg:match("^(.+):%s*(%d+)%s*/%s*(%d+)")
+        if targetName then return "collect", targetName:gsub("^%s*(.-)%s*$", "%1"), tonumber(curStr) or 0, tonumber(maxStr) or 0 end
+        -- Format D: "6/10 Goretusk Snout"
+        curStr, maxStr, targetName = msg:match("^(%d+)%s*/%s*(%d+)%s+(.+)$")
+        if targetName then return "collect", targetName:gsub("^%s*(.-)%s*$", "%1"), tonumber(curStr) or 0, tonumber(maxStr) or 0 end
+        return nil, nil, 0, 0
     end
 
-    local isFirst = (max >= 2 and cur == 1)
-    local isOneLeft = (max >= 3 and cur == (max - 1))
-    local isAboveHalf = false
-    if max >= 4 and cur > (max / 2) and cur < (max - 1) and not ns._questHalfwayFired[objKey] then
-        ns._questHalfwayFired[objKey] = true
-        isAboveHalf = true
-    end
-    if not (isFirst or isAboveHalf or isOneLeft) then
-        return
+    ns.RegisterEvent("UI_INFO_MESSAGE", function(_, _, msg)
+        if ns.IsSecret(msg) or type(msg) ~= "string" or msg == "" then return end
+        if not isTriggerEnabled("questprog") then return end
+        local kind, targetName, cur, max = parseQuestProgressText(msg)
+        if kind and targetName and cur > 0 and max > 0 then
+            handleQuestObjectiveMilestone(kind, targetName, cur, max)
+        end
+    end)
+
+    -- Also diff quest objectives on QUEST_LOG_UPDATE so collection quests that don't emit UI_INFO_MESSAGE still trigger!
+    local function scanAllObjectives(fireOnIncrease)
+        local nextCounts = {}
+        local entries = scanQuestLogEntries()
+        for _, e in ipairs(entries) do
+            local qID = (type(e.id) == "number" and e.id > 0) and e.id or (e.questID or 0)
+            if C_QuestLog and C_QuestLog.GetQuestObjectives and qID > 0 then
+                local okO, objs = pcall(C_QuestLog.GetQuestObjectives, qID)
+                if okO and type(objs) == "table" and not ns.IsSecret(objs) then
+                    for idx, o in ipairs(objs) do
+                        if type(o) == "table" and not ns.IsSecret(o) then
+                            local text = ns.SafeStr(o.text, "")
+                            local cur = ns.SafeNum(o.numFulfilled, 0)
+                            local max = ns.SafeNum(o.numRequired, 0)
+                            local oType = ns.SafeStr(o.type, ""):lower()
+                            if text ~= "" and max >= 2 then
+                                local kind, tName, pCur, pMax = parseQuestProgressText(text)
+                                if not kind then
+                                    kind = (oType == "monster") and "slay" or "collect"
+                                    tName = text:gsub(":%s*%d+%s*/%s*%d+.*$", ""):gsub("^%d+%s*/%s*%d+%s*", ""):gsub("%s+[Ss]lain%s*$", ""):gsub("^%s*(.-)%s*$", "%1")
+                                end
+                                if cur <= 0 then cur = pCur end
+                                if max <= 0 then max = pMax end
+                                local key = tostring(qID) .. ":" .. tostring(idx)
+                                nextCounts[key] = cur
+                                if fireOnIncrease and initialized and cur > (prevObjCounts[key] or 0) and cur < max and tName ~= "" then
+                                    handleQuestObjectiveMilestone(kind, tName, cur, max)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        prevObjCounts = nextCounts
+        initialized = true
     end
 
-    fireQuestProgressQuip(kind, targetName, cur, max)
-end)
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        C_Timer.After(2.0, function() scanAllObjectives(false) end)
+    end)
+
+    ns.RegisterEvent("QUEST_LOG_UPDATE", function()
+        local gt = GetTime and GetTime() or time()
+        if not initialized or gt < questWarmupUntil then
+            scanAllObjectives(false)
+        else
+            scanAllObjectives(true)
+        end
+    end)
+end)()
 
 -- Deliver queued post-combat Quest Ready / Quest Progress once combat ends safely
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
