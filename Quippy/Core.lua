@@ -2732,6 +2732,32 @@ function ns.PickAssortedSkill(preferOwn)
     return choice[1], choice[2]
 end
 
+-- Returns true if the given trigger category applies to the current character's race & class.
+-- Hides race/class-exclusive triggers (Cannibalize -> Undead, Polymorph -> Mage, Pet Training -> Hunter/Warlock)
+-- from characters who cannot use them.
+function ns.IsTriggerEligibleForPlayer(key)
+    if key == "cannibalize" then
+        local rLoc, rFile
+        if UnitRace then rLoc, rFile = UnitRace("player") end
+        local rf = ns.SafeStr(rFile, ""):lower()
+        local rl = ns.SafeStr(rLoc, ""):lower()
+        return rf:find("scourge", 1, true) ~= nil
+            or rf:find("undead", 1, true) ~= nil
+            or rl:find("undead", 1, true) ~= nil
+            or rl:find("forsaken", 1, true) ~= nil
+    elseif key == "polymorph" then
+        local _, cFile
+        if UnitClass then _, cFile = UnitClass("player") end
+        return ns.SafeStr(cFile, ""):upper() == "MAGE"
+    elseif key == "pettrain" then
+        local _, cFile
+        if UnitClass then _, cFile = UnitClass("player") end
+        local cf = ns.SafeStr(cFile, ""):upper()
+        return cf == "HUNTER" or cf == "WARLOCK"
+    end
+    return true
+end
+
 local lastPreviewCategory = nil
 
 -- Assorted Attitude Preview: cycles randomly across campfire, level-up, hearthstone, flight,

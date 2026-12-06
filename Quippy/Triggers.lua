@@ -210,38 +210,38 @@ local TRIGGER_LABELS = {
 }
 
 local SELECTABLE_TYPES = {
-    { key = "arbitrary",   label = "Random (Any)" },
-    { key = "custom",      label = "Custom Quips" },
-    { key = "bosskill",    label = "Boss Kill!" },
-    { key = "training",    label = "Class Training" },
-    { key = "pettrain",    label = "Pet Training" },
-    { key = "honorkill",   label = "Honor Kill (/yell)" },
-    { key = "travel",      label = "On the Road" },
-    { key = "autorun",     label = "Autorun (20s+)" },
-    { key = "follow",      label = "Following (/follow)" },
-    { key = "flight",      label = "In Flight" },
-    { key = "transport",   label = "Docks / Transport" },
-    { key = "sleepingbag", label = "Sleeping Bag" },
+    { key = "arbitrary",   label = "Random (Any)",      pinned = true },
+    { key = "custom",      label = "Custom Quips",      pinned = true },
     { key = "auction",     label = "Auction House" },
-    { key = "innbind",     label = "New Inn Home" },
-    { key = "partyheal",   label = "Party Heal" },
-    { key = "randobuff",   label = "Stranger Buff" },
-    { key = "death",       label = "Upon Death" },
-    { key = "emotes",      label = "Social Emote" },
+    { key = "autorun",     label = "Autorun (20s+)" },
+    { key = "bosskill",    label = "Boss Kill!" },
+    { key = "campfire",    label = "Campfire RP" },
     { key = "gatherfail",  label = "Can't Gather Yet" },
+    { key = "cannibalize", label = "Cannibalize" },
+    { key = "data",        label = "Career Story" },
+    { key = "training",    label = "Class Training" },
+    { key = "transport",   label = "Docks / Transport" },
+    { key = "drink",       label = "Drink / Rest" },
+    { key = "eat",         label = "Eat / Snack" },
+    { key = "follow",      label = "Following (/follow)" },
+    { key = "hearthstone", label = "Hearthstone" },
+    { key = "honorkill",   label = "Honor Kill (/yell)" },
+    { key = "flight",      label = "In Flight" },
+    { key = "levelup",     label = "Level-Up" },
+    { key = "innbind",     label = "New Inn Home" },
+    { key = "travel",      label = "On the Road" },
+    { key = "partyheal",   label = "Party Heal" },
+    { key = "pettrain",    label = "Pet Training" },
+    { key = "polymorph",   label = "Polymorph" },
     { key = "questprog",   label = "Quest Progress" },
     { key = "questready",  label = "Quest Turn-In" },
-    { key = "campfire",    label = "Campfire RP" },
     { key = "starter",     label = "Question (?)" },
-    { key = "data",        label = "Career Story" },
-    { key = "food",        label = "Well-Fed Feast" },
-    { key = "eat",         label = "Eat / Snack" },
-    { key = "drink",       label = "Drink / Rest" },
-    { key = "cannibalize", label = "Cannibalize" },
-    { key = "polymorph",   label = "Polymorph" },
     { key = "skillup",     label = "Skill-Up" },
-    { key = "levelup",     label = "Level-Up" },
-    { key = "hearthstone", label = "Hearthstone" },
+    { key = "sleepingbag", label = "Sleeping Bag" },
+    { key = "emotes",      label = "Social Emote" },
+    { key = "randobuff",   label = "Stranger Buff" },
+    { key = "death",       label = "Upon Death" },
+    { key = "food",        label = "Well-Fed Feast" },
 }
 
 local function generateLineForMode(mode, isReroll)
@@ -854,7 +854,19 @@ local function ensureToastFrame()
     f.typeBtn = typeBtn
 
     local typeCols = 2
-    local typeRows = math.ceil(#SELECTABLE_TYPES / typeCols)
+    local pinnedTypes, alphaTypes = {}, {}
+    for _, tDef in ipairs(SELECTABLE_TYPES) do
+        if tDef.pinned then
+            pinnedTypes[#pinnedTypes + 1] = tDef
+        elseif (not ns.IsTriggerEligibleForPlayer) or ns.IsTriggerEligibleForPlayer(tDef.key) then
+            alphaTypes[#alphaTypes + 1] = tDef
+        end
+    end
+    table.sort(alphaTypes, function(a, b) return a.label:lower() < b.label:lower() end)
+
+    local pinnedRows = math.ceil(#pinnedTypes / typeCols)
+    local alphaRows = math.ceil(#alphaTypes / typeCols)
+    local typeRows = pinnedRows + alphaRows
     local typeMenu = CreateFrame("Frame", "QuippyTypeMenu", f, "BackdropTemplate")
     typeMenu:SetSize(308, typeRows * 22 + 10)
     typeMenu:SetPoint("BOTTOMLEFT", typeBtn, "TOPLEFT", -40, 4)
@@ -872,10 +884,8 @@ local function ensureToastFrame()
     f.typeMenu = typeMenu
 
     local typeMenuBtns = {}
-    for i, tDef in ipairs(SELECTABLE_TYPES) do
-        local col = (i - 1) % typeCols
-        local row = math.floor((i - 1) / typeCols)
-        local tb = CreateFrame("Button", "QuippyTypeBtn" .. i, typeMenu, "BackdropTemplate")
+    local function addTypeBtn(idx, tDef, col, row)
+        local tb = CreateFrame("Button", "QuippyTypeBtn" .. idx, typeMenu, "BackdropTemplate")
         tb:SetSize(146, 20)
         tb:SetPoint("TOPLEFT", 5 + col * 152, -5 - row * 22)
         if tb.SetBackdrop then
@@ -915,6 +925,18 @@ local function ensureToastFrame()
             resetToastHideTimer(f)
         end)
         typeMenuBtns[#typeMenuBtns + 1] = tb
+    end
+
+    local btnCounter = 0
+    for i, tDef in ipairs(pinnedTypes) do
+        btnCounter = btnCounter + 1
+        addTypeBtn(btnCounter, tDef, (i - 1) % typeCols, math.floor((i - 1) / typeCols))
+    end
+    for i, tDef in ipairs(alphaTypes) do
+        btnCounter = btnCounter + 1
+        local col = (i <= alphaRows) and 0 or 1
+        local row = pinnedRows + ((i <= alphaRows) and (i - 1) or (i - alphaRows - 1))
+        addTypeBtn(btnCounter, tDef, col, row)
     end
 
     typeBtn:SetScript("OnClick", function()
@@ -3893,35 +3915,50 @@ local function buildOptionsContents(parent, isStandalone)
     trigHeader:SetText("Active Triggers")
     y = y - 20
 
-    local trigDefs = {
-        { key = "campfire",    label = "Campfire (Sit / Lie Down)",  col = 0, row = 0 },
-        { key = "food",        label = "Well-Fed (+5% XP) Feast",    col = 1, row = 0 },
-        { key = "eatdrink",    label = "Eat / Drink Anything",       col = 0, row = 1 },
-        { key = "polymorph",   label = "Polymorph Casts",            col = 1, row = 1 },
-        { key = "skillup",     label = "Skill-Ups & Milestones",     col = 0, row = 2 },
-        { key = "levelup",     label = "Level-Ups (Ding!)",          col = 1, row = 2 },
-        { key = "hearthstone", label = "Hearthstone / Recall",       col = 0, row = 3 },
-        { key = "flight",      label = "Flight Paths (Gryphon/Bat)", col = 1, row = 3 },
-        { key = "cannibalize", label = "Cannibalize (Forsaken)",     col = 0, row = 4 },
-        { key = "transport",   label = "Docks / Zeps / Tram",        col = 1, row = 4 },
-        { key = "sleepingbag", label = "Sleeping Bag (20s)",         col = 0, row = 5 },
-        { key = "auction",     label = "Auction House Listings",     col = 1, row = 5 },
-        { key = "innbind",     label = "New Inn Home (Bind)",        col = 0, row = 6 },
-        { key = "partyheal",   label = "Party Member Heals You",     col = 1, row = 6 },
-        { key = "randobuff",   label = "Stranger Drive-By Buffs",    col = 0, row = 7 },
-        { key = "death",       label = "Upon Death (1,000+ lines)",  col = 1, row = 7 },
-        { key = "emotes",      label = "Social Emotes (/dance...)",  col = 0, row = 8 },
-        { key = "gatherfail",  label = "Can't Gather Yet (Low Rank)",col = 1, row = 8 },
-        { key = "questprog",   label = "Quest Slay / Collect",       col = 0, row = 9 },
-        { key = "questready",  label = "Quest Ready to Turn In",     col = 1, row = 9 },
-        { key = "autorun",     label = "Autorun / Long Trek (20s)",  col = 0, row = 10 },
-        { key = "follow",      label = "Following (/follow)",        col = 1, row = 10 },
-        { key = "honorkill",      label = "Honor Kills (/yell)",        col = 0, row = 11 },
-        { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]",col = 1, row = 11 },
-        { key = "training",       label = "Class & Pet Training",       col = 0, row = 12 },
-        { key = "bosskill",       label = "Boss Kills (Dungeon / Raid)",col = 1, row = 12 },
+    local hasPets = ns.IsTriggerEligibleForPlayer and ns.IsTriggerEligibleForPlayer("pettrain")
+    local _, pClassFile = UnitClass and UnitClass("player")
+    local isShaman = ns.SafeStr(pClassFile, ""):upper() == "SHAMAN"
+
+    local allTrigDefs = {
+        { key = "auction",        label = "Auction House Listings" },
+        { key = "autorun",        label = "Autorun / Long Trek (20s)" },
+        { key = "bosskill",       label = "Boss Kills (Dungeon / Raid)" },
+        { key = "campfire",       label = "Campfire (Sit / Lie Down)" },
+        { key = "gatherfail",     label = "Can't Gather Yet (Low Rank)" },
+        { key = "cannibalize",    label = "Cannibalize (Forsaken)" },
+        { key = "training",       label = hasPets and "Class & Pet Training" or "Class Training" },
+        { key = "transport",      label = "Docks / Zeps / Tram" },
+        { key = "eatdrink",       label = "Eat / Drink Anything" },
+        { key = "flight",         label = "Flight Paths" },
+        { key = "follow",         label = "Following (/follow)" },
+        { key = "hearthstone",    label = isShaman and "Hearthstone / Recall" or "Hearthstone" },
+        { key = "honorkill",      label = "Honor Kills (/yell)" },
+        { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]" },
+        { key = "levelup",        label = "Level-Ups (Ding!)" },
+        { key = "innbind",        label = "New Inn Home (Bind)" },
+        { key = "partyheal",      label = "Party Member Heals You" },
+        { key = "polymorph",      label = "Polymorph Casts" },
+        { key = "questready",     label = "Quest Ready to Turn In" },
+        { key = "questprog",      label = "Quest Slay / Collect" },
+        { key = "skillup",        label = "Skill-Ups & Milestones" },
+        { key = "sleepingbag",    label = "Sleeping Bag (20s)" },
+        { key = "emotes",         label = "Social Emotes (/dance...)" },
+        { key = "randobuff",      label = "Stranger Drive-By Buffs" },
+        { key = "death",          label = "Upon Death (1,000+ lines)" },
+        { key = "food",           label = "Well-Fed (+5% XP) Feast" },
     }
-    for _, td in ipairs(trigDefs) do
+    local trigDefs = {}
+    for _, td in ipairs(allTrigDefs) do
+        if (not ns.IsTriggerEligibleForPlayer) or ns.IsTriggerEligibleForPlayer(td.key) then
+            trigDefs[#trigDefs + 1] = td
+        end
+    end
+    table.sort(trigDefs, function(a, b) return a.label:lower() < b.label:lower() end)
+
+    local trigRows = math.ceil(#trigDefs / 2)
+    for i, td in ipairs(trigDefs) do
+        local col = (i <= trigRows) and 0 or 1
+        local row = (i <= trigRows) and (i - 1) or (i - trigRows - 1)
         addCheckbox(td.label,
             function()
                 local t = ns.EnsureDB().settings.triggers
@@ -3930,9 +3967,9 @@ local function buildOptionsContents(parent, isStandalone)
             function(v)
                 ns.EnsureDB().settings.triggers[td.key] = v
             end,
-            leftX + td.col * 236, y - td.row * 24)
+            leftX + col * 236, y - row * 24)
     end
-    y = y - 322
+    y = y - (trigRows * 24 + 10)
 
     -- Skill-up Cadence section
     local cadHeader = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -4025,6 +4062,7 @@ local function buildOptionsContents(parent, isStandalone)
             refreshFns[i]()
         end
     end
+    return math.abs(y) + 46
 end
 
 local function ensureOptionsFrame()
@@ -4045,7 +4083,10 @@ local function ensureOptionsFrame()
     end
     table.insert(UISpecialFrames, "QuippyOptionsFrame")
 
-    buildOptionsContents(f, true)
+    local contentH = buildOptionsContents(f, true)
+    if contentH and contentH > 600 then
+        f:SetSize(500, contentH)
+    end
     f:SetScript("OnShow", function(self)
         if self.Refresh then self.Refresh() end
     end)

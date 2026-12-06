@@ -12,34 +12,34 @@ ns.CUSTOM_DISCLAIMER = "Notice: Custom quips are user-authored. Quippy is not re
 
 ns.CUSTOM_TRIGGER_LIST = {
     { key = "general",     label = "General (/quip)" },
-    { key = "campfire",    label = "Campfire" },
-    { key = "food",        label = "Well-Fed Feast" },
-    { key = "eat",         label = "Eating" },
-    { key = "drink",       label = "Drinking" },
-    { key = "sleepingbag", label = "Sleeping Bag" },
-    { key = "hearthstone", label = "Hearthstone" },
-    { key = "flight",      label = "Flight Path" },
-    { key = "transport",   label = "Docks / Zeps / Tram" },
-    { key = "travel",      label = "On the Road" },
-    { key = "skillup",     label = "Skill-Up" },
-    { key = "levelup",     label = "Level-Up (Ding!)" },
-    { key = "polymorph",   label = "Polymorph" },
-    { key = "cannibalize", label = "Cannibalize" },
     { key = "auction",     label = "Auction House" },
-    { key = "innbind",     label = "New Inn Home" },
-    { key = "partyheal",   label = "Party Heal" },
-    { key = "randobuff",   label = "Stranger Buff" },
-    { key = "death",       label = "Upon Death" },
-    { key = "emotes",      label = "Social Emotes" },
+    { key = "autorun",     label = "Autorun (20s+)" },
+    { key = "bosskill",    label = "Boss Kills" },
+    { key = "campfire",    label = "Campfire" },
     { key = "gatherfail",  label = "Can't Gather Yet" },
+    { key = "cannibalize", label = "Cannibalize" },
+    { key = "training",    label = "Class Training (new spells)" },
+    { key = "transport",   label = "Docks / Zeps / Tram" },
+    { key = "drink",       label = "Drinking" },
+    { key = "eat",         label = "Eating" },
+    { key = "flight",      label = "Flight Path" },
+    { key = "follow",      label = "Following (/follow)" },
+    { key = "hearthstone", label = "Hearthstone" },
+    { key = "honorkill",   label = "Honor Kills (/yell)" },
+    { key = "levelup",     label = "Level-Up (Ding!)" },
+    { key = "innbind",     label = "New Inn Home" },
+    { key = "travel",      label = "On the Road" },
+    { key = "partyheal",   label = "Party Heal" },
+    { key = "pettrain",    label = "Pet Training" },
+    { key = "polymorph",   label = "Polymorph" },
     { key = "questprog",   label = "Quest Progress" },
     { key = "questready",  label = "Quest Turn-In" },
-    { key = "autorun",     label = "Autorun (20s+)" },
-    { key = "follow",      label = "Following (/follow)" },
-    { key = "honorkill",   label = "Honor Kills (/yell)" },
-    { key = "training",    label = "Class Training (new spells)" },
-    { key = "pettrain",    label = "Pet Training" },
-    { key = "bosskill",    label = "Boss Kills" },
+    { key = "skillup",     label = "Skill-Up" },
+    { key = "sleepingbag", label = "Sleeping Bag" },
+    { key = "emotes",      label = "Social Emotes" },
+    { key = "randobuff",   label = "Stranger Buff" },
+    { key = "death",       label = "Upon Death" },
+    { key = "food",        label = "Well-Fed Feast" },
 }
 
 local VALID_TRIGGER_KEYS = {}
@@ -1213,19 +1213,44 @@ local function ensureCustomFrame()
         blendBtn:SetText(blend == "ONLY" and "Mode: Custom Only" or "Mode: Mix 50/50")
         defCb:SetChecked((db.settings and db.settings.defaultQuipMode) == "CUSTOM")
 
+        local visIdx = 0
+        local activeVisible = false
         for _, def in ipairs(ns.CUSTOM_TRIGGER_LIST) do
             local tb = trigBtns[def.key]
             local lst = ns.GetCustomList(f.activeScope, def.key, false)
             local cnt = #lst
-            tb.countFs:SetText(cnt > 0 and ("(" .. cnt .. ")") or "")
-            if f.activeTrigger == def.key then
-                tb:SetBackdropColor(0.24, 0.17, 0.07, 0.98)
-                tb.labelFs:SetTextColor(1.0, 0.86, 0.38)
-                tb.countFs:SetTextColor(0.45, 0.95, 0.62)
+            local eligible = (f.activeScope == "GLOBAL")
+                or (cnt > 0)
+                or (not ns.IsTriggerEligibleForPlayer)
+                or ns.IsTriggerEligibleForPlayer(def.key)
+            if eligible then
+                visIdx = visIdx + 1
+                tb:ClearAllPoints()
+                tb:SetPoint("TOPLEFT", 0, -(visIdx - 1) * 23)
+                tb:Show()
+                tb.countFs:SetText(cnt > 0 and ("(" .. cnt .. ")") or "")
+                if f.activeTrigger == def.key then
+                    activeVisible = true
+                    tb:SetBackdropColor(0.24, 0.17, 0.07, 0.98)
+                    tb.labelFs:SetTextColor(1.0, 0.86, 0.38)
+                    tb.countFs:SetTextColor(0.45, 0.95, 0.62)
+                else
+                    tb:SetBackdropColor(0.08, 0.08, 0.11, 0.85)
+                    tb.labelFs:SetTextColor(0.86, 0.88, 0.92)
+                    tb.countFs:SetTextColor(0.65, 0.85, 0.72)
+                end
             else
-                tb:SetBackdropColor(0.08, 0.08, 0.11, 0.85)
-                tb.labelFs:SetTextColor(0.86, 0.88, 0.92)
-                tb.countFs:SetTextColor(0.65, 0.85, 0.72)
+                tb:Hide()
+            end
+        end
+        sideChild:SetSize(160, math.max(1, visIdx) * 23 + 8)
+        if not activeVisible then
+            f.activeTrigger = "general"
+            local gtb = trigBtns["general"]
+            if gtb then
+                gtb:SetBackdropColor(0.24, 0.17, 0.07, 0.98)
+                gtb.labelFs:SetTextColor(1.0, 0.86, 0.38)
+                gtb.countFs:SetTextColor(0.45, 0.95, 0.62)
             end
         end
 
