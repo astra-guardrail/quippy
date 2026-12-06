@@ -1958,36 +1958,36 @@ end)
 
 local TRANSPORT_ZONES = {
     ["durotar"] = {
-        { x = 0.508, y = 0.138, r = 0.030, kind = "ZEPPELIN", name = "Orgrimmar Zeppelin Tower" },
+        { x = 0.508, y = 0.138, r = 0.014, kind = "ZEPPELIN", name = "Orgrimmar Zeppelin Tower" },
     },
     ["orgrimmar"] = {
-        { x = 0.508, y = 0.138, r = 0.030, kind = "ZEPPELIN", name = "Orgrimmar Zeppelin Tower" },
+        { x = 0.508, y = 0.138, r = 0.014, kind = "ZEPPELIN", name = "Orgrimmar Zeppelin Tower" },
     },
     ["tirisfal glades"] = {
-        { x = 0.612, y = 0.590, r = 0.032, kind = "ZEPPELIN", name = "Undercity Zeppelin Tower" },
+        { x = 0.612, y = 0.590, r = 0.015, kind = "ZEPPELIN", name = "Undercity Zeppelin Tower" },
     },
     ["undercity"] = {
-        { x = 0.612, y = 0.590, r = 0.032, kind = "ZEPPELIN", name = "Undercity Zeppelin Tower" },
+        { x = 0.612, y = 0.590, r = 0.015, kind = "ZEPPELIN", name = "Undercity Zeppelin Tower" },
     },
     ["stranglethorn vale"] = {
-        { x = 0.314, y = 0.298, r = 0.028, kind = "ZEPPELIN", name = "Grom'gol Zeppelin Tower" },
-        { x = 0.260, y = 0.733, r = 0.030, kind = "BOAT",     name = "Booty Bay Docks" },
+        { x = 0.314, y = 0.298, r = 0.014, kind = "ZEPPELIN", name = "Grom'gol Zeppelin Tower" },
+        { x = 0.258, y = 0.731, r = 0.010, kind = "BOAT",     name = "Booty Bay Docks" },
     },
     ["the barrens"] = {
-        { x = 0.637, y = 0.386, r = 0.028, kind = "BOAT",     name = "Ratchet Pier" },
+        { x = 0.638, y = 0.386, r = 0.008, kind = "BOAT",     name = "Ratchet Pier" },
     },
     ["wetlands"] = {
-        { x = 0.050, y = 0.635, r = 0.035, kind = "BOAT",     name = "Menethil Harbor Docks" },
-        { x = 0.050, y = 0.575, r = 0.032, kind = "BOAT",     name = "Menethil Harbor Docks" },
+        { x = 0.050, y = 0.635, r = 0.012, kind = "BOAT",     name = "Menethil Harbor Docks" },
+        { x = 0.048, y = 0.575, r = 0.012, kind = "BOAT",     name = "Menethil Harbor Docks" },
     },
     ["darkshore"] = {
-        { x = 0.328, y = 0.438, r = 0.035, kind = "BOAT",     name = "Auberdine Docks" },
+        { x = 0.324, y = 0.438, r = 0.014, kind = "BOAT",     name = "Auberdine Docks" },
     },
     ["dustwallow marsh"] = {
-        { x = 0.716, y = 0.564, r = 0.032, kind = "BOAT",     name = "Theramore Harbor" },
+        { x = 0.716, y = 0.564, r = 0.014, kind = "BOAT",     name = "Theramore Harbor" },
     },
     ["teldrassil"] = {
-        { x = 0.548, y = 0.946, r = 0.035, kind = "BOAT",     name = "Rut'theran Village Pier" },
+        { x = 0.548, y = 0.946, r = 0.014, kind = "BOAT",     name = "Rut'theran Village Pier" },
     },
     ["deeprun tram"] = {
         { any = true, kind = "TRAM", name = "Deeprun Tram" },
@@ -2116,6 +2116,14 @@ local function onTransportTick()
             currentTransportKind = nil
             transportStillTicks = 0
         end
+        return
+    end
+
+    -- Never fire open-air dock / zeppelin waiting quips while indoors (e.g. Ratchet Inn, Booty Bay Inn, Menethil Inn)!
+    if hub.kind ~= "TRAM" and IsIndoors and IsIndoors() then
+        currentTransportHub = ""
+        currentTransportKind = nil
+        transportStillTicks = 0
         return
     end
 
