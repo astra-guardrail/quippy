@@ -4682,7 +4682,7 @@ local function getInstalledVersion()
         local ok, res = pcall(GetAddOnMetadata, "Quippy", "Version")
         if ok and not ns.IsSecret(res) and type(res) == "string" and res ~= "" then v = res end
     end
-    return v or "1.6.0"
+    return v or "1.7.0"
 end
 
 local function parseSemVer(str)
