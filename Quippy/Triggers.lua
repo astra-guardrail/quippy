@@ -385,7 +385,7 @@ local function applySecureMacro(btn, line)
     local isDead = UnitIsDeadOrGhost and (UnitIsDeadOrGhost("player") and true or false) or false
 
     -- WoW blocks /s, /y, and /e while dead: use /ra or /p in a group, or local echo when solo
-    if isDead and (ch == "SAY" or ch == "EMOTE" or pendingMode == "honorkill") then
+    if isDead and (ch == "SAY" or ch == "EMOTE" or pendingMode == "honorkill" or pendingMode == "randobuff") then
         if IsInRaid and IsInRaid() then
             btn:SetAttribute("type", "macro")
             btn:SetAttribute("macrotext", "/ra " .. clean)
@@ -408,8 +408,8 @@ local function applySecureMacro(btn, line)
     end
 
     btn.deadEchoMode = false
-    -- Honorable kills ALWAYS roar in /yell (unless user explicitly set Local Only)
-    if pendingMode == "honorkill" and ch ~= "SELF" then
+    -- Honorable kills and passing-stranger buff thanks ALWAYS use /yell (never party/guild!) unless Local Only
+    if (pendingMode == "honorkill" or pendingMode == "randobuff") and ch ~= "SELF" then
         btn:SetAttribute("type", "macro")
         btn:SetAttribute("macrotext", "/y " .. clean)
         if btn.label then btn.label:SetText("Yell") end
@@ -1017,9 +1017,9 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
             ns.Print('"' .. line .. '"')
             return
         end
-        -- Honorable Kills always use the 1-click /yell toast so Blizzard's native /y macro fires cleanly
-        if mode == "honorkill" then
-            showToast(line, "honorkill", nil)
+        -- Honorable Kills & Stranger Drive-By Buffs always use the 1-click /yell toast so the world hears them
+        if mode == "honorkill" or mode == "randobuff" then
+            showToast(line, mode, nil)
             return
         end
         if ch == "PARTY" and (not IsInGroup or not IsInGroup()) then
@@ -1038,7 +1038,7 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
     end
 
     -- Optional Questie-style Auto-Speak in Party (no click needed — Blizzard permits SendChatMessage to PARTY!)
-    -- Keeps passing-stranger buffs on /say toast and honorable kills on /yell toast so the world hears them!
+    -- Keeps passing-stranger buffs and honorable kills on the /yell toast so the world hears them!
     if not fromHardwareEvent and db.settings and db.settings.autoSpeakInParty and ch ~= "SELF" and mode ~= "randobuff" and mode ~= "honorkill" and SendChat then
         local inParty = ns.IsInStandardParty and ns.IsInStandardParty()
         if inParty then
