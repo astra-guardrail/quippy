@@ -52,5 +52,7 @@ Data_CampPlace_2.lua
 Data_CampPlace_3.lua
 Data_CampPlace_4.lua
 Data_CampPlace_5.lua
+Data_GhostRun_Alliance.lua
+Data_GhostRun_Horde.lua
 CustomQuips.lua
 Triggers.lua

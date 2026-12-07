@@ -207,6 +207,7 @@ local TRIGGER_LABELS = {
     pettrain    = "Pet Training",
     bosskill    = "Boss Kill!",
     campplace   = "Placing Camp",
+    ghostrun    = "Ghost Run",
     cannibalize = "Cannibalize",
 }
 
@@ -225,6 +226,7 @@ local SELECTABLE_TYPES = {
     { key = "drink",       label = "Drink / Rest" },
     { key = "eat",         label = "Eat / Snack" },
     { key = "follow",      label = "Following (/follow)" },
+    { key = "ghostrun",    label = "Ghost Run (60s)" },
     { key = "hearthstone", label = "Hearthstone" },
     { key = "honorkill",   label = "Honor Kill (/yell)" },
     { key = "flight",      label = "In Flight" },
@@ -333,6 +335,8 @@ local function generateLineForMode(mode, isReroll)
     elseif mode == "campplace" then
         local cc = isReroll and ns.lastCampPlaceContext or nil
         return ns.GenerateCampPlaceLine(cc and cc.key or nil, cc and cc.name or nil)
+    elseif mode == "ghostrun" then
+        return ns.GenerateGhostRunLine()
     elseif mode == "cannibalize" then
         return ns.GenerateCannibalizeLine()
     elseif mode == "starter" then
@@ -1068,12 +1072,12 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
     showToast(line, mode or "campfire", triggerReason)
 end
 
--- Shared 60-second global internal cooldown across all automatic triggers.
+-- Shared global internal cooldown across automatic triggers (default 120s).
 -- If the cooldown isn't ready, returns false and skips silently.
 local function tryConsumeGlobalCooldown()
     local db = ns.EnsureDB()
     if not db.settings.enabled then return false end
-    local cd = (db.settings and db.settings.globalCooldown) or 60
+    local cd = (db.settings and db.settings.globalCooldown) or 120
     local now = time()
     if now - lastAutoQuipAt < cd then
         return false
@@ -3979,7 +3983,7 @@ local function buildOptionsContents(parent, isStandalone)
     end
 
     addSlider("Global Internal Cooldown", 5, 300, 5, "s",
-        function() return ns.EnsureDB().settings.globalCooldown or 60 end,
+        function() return ns.EnsureDB().settings.globalCooldown or 120 end,
         function(v) ns.EnsureDB().settings.globalCooldown = v end)
 
     addSlider("Toast Auto-Dismiss Time", 5, 60, 5, "s",
@@ -4008,6 +4012,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "eatdrink",       label = "Eat / Drink Anything" },
         { key = "flight",         label = "Flight Paths" },
         { key = "follow",         label = "Following (/follow)" },
+        { key = "ghostrun",       label = "Ghost Run (60s Corpse Walk)" },
         { key = "hearthstone",    label = isShaman and "Hearthstone / Recall" or "Hearthstone" },
         { key = "honorkill",      label = "Honor Kills (/yell)" },
         { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]" },
@@ -5048,6 +5053,86 @@ end)
             ns.SpeakLine(line, false, "campplace", reason)
         end)
     end)
+end)()
+
+-- =========================================================================
+-- GHOST RUN (60s MOVEMENT IN RELEASED GHOST FORM) DETECTOR
+--   Counts active movement time ONLY while UnitIsGhost("player") is true.
+--   Fires once per death after 60s of ghost movement, respecting global
+--   cooldown & Attitude (waits while still running as a ghost if blocked by
+--   cooldown; resets cleanly on resurrection or leaving ghost form!).
+-- =========================================================================
+;(function()
+    local G = {
+        ticker = nil,
+        movedSec = 0,
+        lastTickAt = nil,
+        firedThisDeath = false,
+    }
+
+    local function resetGhostState()
+        if G.ticker then
+            G.ticker:Cancel()
+            G.ticker = nil
+        end
+        G.movedSec = 0
+        G.lastTickAt = nil
+        G.firedThisDeath = false
+    end
+
+    local function isReleasedGhost()
+        return (UnitIsGhost and UnitIsGhost("player")) and true or false
+    end
+
+    local function tickGhostRun()
+        if not isReleasedGhost() then
+            resetGhostState()
+            return
+        end
+        local nowGt = GetTime and GetTime() or time()
+        local dt = G.lastTickAt and (nowGt - G.lastTickAt) or 1.0
+        if dt < 0 then dt = 0 elseif dt > 2.5 then dt = 2.5 end
+        G.lastTickAt = nowGt
+
+        local spd = (GetUnitSpeed and GetUnitSpeed("player")) or 0
+        if ns.IsSecret(spd) or type(spd) ~= "number" then spd = 0 end
+        if spd > 0 then
+            G.movedSec = G.movedSec + dt
+        end
+
+        if G.firedThisDeath then return end
+        if G.movedSec < 60 then return end
+        if spd <= 0 then return end -- wait while actively running as a ghost
+        if not isTriggerEnabled("ghostrun") then return end
+        if InCombatLockdown() then return end
+
+        -- Respect global quip cooldown; if blocked at 60s, wait until eligible while still running as a ghost!
+        if not tryConsumeGlobalCooldown() then return end
+
+        G.firedThisDeath = true
+        local line = ns.GenerateGhostRunLine()
+        ns.SpeakLine(line, false, "ghostrun", "60s ghost corpse run")
+    end
+
+    local function syncGhostWatcher()
+        if isReleasedGhost() then
+            if not G.ticker then
+                G.lastTickAt = GetTime and GetTime() or time()
+                G.ticker = C_Timer.NewTicker(1.0, tickGhostRun)
+            end
+        else
+            resetGhostState()
+        end
+    end
+
+    ns.RegisterEvent("PLAYER_DEAD", function()
+        -- Fresh death: reset movement counter and check once player releases spirit
+        resetGhostState()
+    end)
+    ns.RegisterEvent("PLAYER_ALIVE", syncGhostWatcher)
+    ns.RegisterEvent("PLAYER_UNGHOST", resetGhostState)
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", syncGhostWatcher)
+    ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", syncGhostWatcher)
 end)()
 
 -- Startup status + peer version check registration

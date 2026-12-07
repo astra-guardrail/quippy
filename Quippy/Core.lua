@@ -78,7 +78,7 @@ end
 function ns.NewDefaultSettings()
     return {
         enabled = true,
-        globalCooldown = 60,        -- global internal cooldown (seconds) across all automatic quips
+        globalCooldown = 120,       -- default global internal cooldown (seconds) across automatic quips
         toastDuration = 25,         -- seconds before toast auto-dismisses
         channel = "SAY",            -- SAY, EMOTE, PARTY, SELF
         showToast = true,
@@ -113,6 +113,7 @@ function ns.NewDefaultSettings()
             training = true,
             bosskill = true,
             campplace = true,
+            ghostrun = true,
         },
         skillSteps = {
             gathering = 1,
@@ -127,13 +128,13 @@ function ns.EnsureDB()
     QuippyDB = QuippyDB or {}
     QuippyDB.settings = QuippyDB.settings or ns.NewDefaultSettings()
     local s = QuippyDB.settings
-    if not s.globalCooldown then s.globalCooldown = 60 end
+    if not s.globalCooldown then s.globalCooldown = 120 end
     if not s.toastDuration then s.toastDuration = 25 end
     if s.autoSpeakInParty == nil then s.autoSpeakInParty = true end
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true, honorkillguild = true, training = true, bosskill = true, campplace = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true, honorkillguild = true, training = true, bosskill = true, campplace = true, ghostrun = true }
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -157,6 +158,7 @@ function ns.EnsureDB()
         if s.triggers.training == nil then s.triggers.training = true end
         if s.triggers.bosskill == nil then s.triggers.bosskill = true end
         if s.triggers.campplace == nil then s.triggers.campplace = true end
+        if s.triggers.ghostrun == nil then s.triggers.ghostrun = true end
     end
     if not s.skillSteps then
         s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
@@ -3308,6 +3310,29 @@ function ns.GenerateCampPlaceLine(featureKey, featureNameOverride)
     return fName .. " is set up by the fire—help yourselves, travelers!", "campplace"
 end
 
+-- =========================================================================
+-- GHOST RUN QUIPS (500 lines: 50 Neutral + 50 per Race Attitude)
+--   Fires once per death after 60s of movement in released ghost form.
+-- =========================================================================
+
+function ns.GenerateGhostRunLine()
+    local ctx = ns.BuildSpeechContext()
+    local att = ns.GetEffectiveAttitude(ctx)
+
+    if ns.TryPickCustomQuip then
+        local cLine = ns.TryPickCustomQuip("ghostrun", ctx)
+        if cLine then return cLine, "ghostrun" end
+    end
+
+    local pool = ns.GhostRunQuips and (ns.GhostRunQuips[att] or ns.GhostRunQuips.NEUTRAL)
+    if (not pool or #pool == 0) and ns.GhostRunQuips then
+        pool = ns.GhostRunQuips.NEUTRAL
+    end
+    local line = ns.PickTemplatedLine(pool, ctx)
+    if line then return line, "ghostrun" end
+    return "My corpse had better appreciate the visit.", "ghostrun"
+end
+
 -- Count all loaded speech lines across every module
 function ns.CountTotalLines()
     local total = 0
@@ -3367,6 +3392,7 @@ function ns.CountTotalLines()
     total = total + countTbl(ns.PetTrainingQuips)
     total = total + countTbl(ns.BossKillQuips)
     total = total + countTbl(ns.CampPlaceQuips)
+    total = total + countTbl(ns.GhostRunQuips)
     total = total + #(ns.HonorKillGuildQuips or {})
     if ns.CountCustomQuips then
         total = total + ns.CountCustomQuips()
@@ -3647,6 +3673,9 @@ SlashCmdList["QUIP"] = function(msg)
         end
         local line = ns.GenerateDeathLine(killerArg, causeArg)
         ns.SpeakLine(line, true, "death")
+    elseif cmd == "ghost" or cmd == "ghostrun" or cmd == "corpserun" then
+        local line = ns.GenerateGhostRunLine()
+        ns.SpeakLine(line, true, "ghostrun")
     elseif cmd == "emote" or cmd == "flirt" or cmd == "dance" then
         local emTok, tgtArg
         if cmd == "emote" then

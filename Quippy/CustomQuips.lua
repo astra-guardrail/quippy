@@ -24,6 +24,7 @@ ns.CUSTOM_TRIGGER_LIST = {
     { key = "eat",         label = "Eating" },
     { key = "flight",      label = "Flight Path" },
     { key = "follow",      label = "Following (/follow)" },
+    { key = "ghostrun",    label = "Ghost Run (60s)" },
     { key = "hearthstone", label = "Hearthstone" },
     { key = "honorkill",   label = "Honor Kills (/yell)" },
     { key = "levelup",     label = "Level-Up (Ding!)" },
@@ -118,6 +119,8 @@ local TRIGGER_ALIASES = {
     ["campfeature"] = "campplace",
     ["camptent"] = "campplace",
     ["campchair"] = "campplace",
+    ["ghost"] = "ghostrun",
+    ["corpserun"] = "ghostrun",
 }
 
 function ns.NormalizeCustomTriggerKey(key)
