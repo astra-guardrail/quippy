@@ -1635,9 +1635,8 @@ local TAKEOFF_FLIGHT_WORDS = {
     "brisk climb", "leapt straight",
 }
 
-local function pickPhaseFilteredPool(pool, ctx, phase, requireApproach)
-    if not pool or #pool == 0 then return nil end
-    local eligible = {}
+local function collectPhaseFilteredPool(out, pool, ctx, phase, requireApproach)
+    if not pool or #pool == 0 then return end
     for i = 1, #pool do
         local rendered = ns.RenderTemplate(pool[i], ctx)
         if rendered then
@@ -1646,24 +1645,30 @@ local function pickPhaseFilteredPool(pool, ctx, phase, requireApproach)
             local isTko = hasAnyKeyword(low, TAKEOFF_FLIGHT_WORDS)
             if requireApproach then
                 if isApp and not isTko then
-                    eligible[#eligible + 1] = rendered
+                    out[#out + 1] = rendered
                 end
             elseif phase == "takeoff" then
                 if not isApp then
-                    eligible[#eligible + 1] = rendered
+                    out[#out + 1] = rendered
                 end
             elseif phase == "midflight" then
                 if not isApp and not isTko then
-                    eligible[#eligible + 1] = rendered
+                    out[#out + 1] = rendered
                 end
             else
                 -- approach
                 if not isTko then
-                    eligible[#eligible + 1] = rendered
+                    out[#out + 1] = rendered
                 end
             end
         end
     end
+end
+
+local function pickPhaseFilteredPool(pool, ctx, phase, requireApproach)
+    if not pool or #pool == 0 then return nil end
+    local eligible = {}
+    collectPhaseFilteredPool(eligible, pool, ctx, phase, requireApproach)
     return ns.PickRandom(eligible)
 end
 
@@ -1700,12 +1705,25 @@ function ns.GenerateFlightLine(phase)
     -- Phase 1: APPROACH / LANDING (only when entering destination zone or previewing approach!)
     if phase == "approach" then
         if A then
-            local aApp = pickPhaseFilteredPool(A.FLIGHT_ROUTE, ctx, "approach", true)
-                or pickPhaseFilteredPool(A.FLIGHT, ctx, "approach", true)
-                or (F.Attitude and F.Attitude[att] and pickPhaseFilteredPool(F.Attitude[att], ctx, "approach", true))
-                or pickPhaseFilteredPool(A.FLIGHT_ROUTE, ctx, "approach", false)
-                or pickPhaseFilteredPool(A.FLIGHT, ctx, "approach", false)
-            if aApp then return aApp, "flight" end
+            -- Combine all non-takeoff Attitude flight pools so rerolling on approach
+            -- never loops on a tiny 1-2 line strict-keyword subset.
+            local strictApp = {}
+            local broadApp = {}
+            local attExtra = F.Attitude and F.Attitude[att] or nil
+            collectPhaseFilteredPool(strictApp, A.FLIGHT_ROUTE, ctx, "approach", true)
+            collectPhaseFilteredPool(strictApp, A.FLIGHT, ctx, "approach", true)
+            collectPhaseFilteredPool(strictApp, attExtra, ctx, "approach", true)
+            collectPhaseFilteredPool(broadApp, A.FLIGHT_ROUTE, ctx, "approach", false)
+            collectPhaseFilteredPool(broadApp, A.FLIGHT, ctx, "approach", false)
+            collectPhaseFilteredPool(broadApp, attExtra, ctx, "approach", false)
+            if #strictApp >= 6 and math.random() < 0.35 then
+                local sLine = ns.PickRandom(strictApp)
+                if sLine then return sLine, "flight" end
+            end
+            if #broadApp > 0 then
+                local bLine = ns.PickRandom(broadApp)
+                if bLine then return bLine, "flight" end
+            end
         end
         if hasTo and F.Destination then
             local dLine = ns.PickTemplatedLine(F.Destination, ctx)
