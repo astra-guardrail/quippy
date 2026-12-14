@@ -1092,6 +1092,9 @@ end
 local function isTriggerEnabled(key)
     local db = ns.EnsureDB()
     if not db.settings.enabled then return false end
+    if key == "honorkillguild" then
+        return (db.settings.triggers and db.settings.triggers.honorkillguild == true) or false
+    end
     if db.settings.triggers and db.settings.triggers[key] == false then return false end
     return true
 end
@@ -1154,11 +1157,12 @@ local function handleHonorGain(victim, rank, isHonorAward, countAsHK)
     end
     if victim and victim ~= "" then stats.lastHKTarget = victim end
 
-    -- 1. Click-free Guild chat announcement (works immediately, even during combat!)
+    -- 1. Opt-in Guild chat announcement (OFF by default; only sends if user explicitly enables it)
     local db = ns.EnsureDB()
     local ch = (db.settings and db.settings.channel) or "SAY"
     if isTriggerEnabled("honorkillguild") and ch ~= "SELF" and IsInGuild and IsInGuild() and SendChat then
-        if (now - HK.lastGuildAt) >= 20 then
+        local guildCD = math.max(120, (db.settings and db.settings.globalCooldown) or 180)
+        if (now - HK.lastGuildAt) >= guildCD then
             HK.lastGuildAt = now
             local gLine = ns.GenerateHonorKillGuildLine and ns.GenerateHonorKillGuildLine(victim or "", rank or "")
             if gLine and gLine ~= "" then
@@ -4051,7 +4055,7 @@ local function buildOptionsContents(parent, isStandalone)
         { key = "ghostrun",       label = "Ghost Run (60s Corpse Walk)" },
         { key = "hearthstone",    label = isShaman and "Hearthstone / Recall" or "Hearthstone" },
         { key = "honorkill",      label = "Honor Kills (/yell)" },
-        { key = "honorkillguild", label = "Honor Kills: Guild [Quippy]" },
+        { key = "honorkillguild", label = "Honor Kills: Guild (opt-in)" },
         { key = "levelup",        label = "Level-Ups (Ding!)" },
         { key = "innbind",        label = "New Inn Home (Bind)" },
         { key = "campplace",      label = "Placing Campfire & Features" },
@@ -4080,6 +4084,9 @@ local function buildOptionsContents(parent, isStandalone)
         addCheckbox(td.label,
             function()
                 local t = ns.EnsureDB().settings.triggers
+                if td.key == "honorkillguild" then
+                    return t[td.key] == true
+                end
                 return t[td.key] ~= false
             end,
             function(v)
@@ -4805,7 +4812,7 @@ local function getInstalledVersion()
         local ok, res = pcall(GetAddOnMetadata, "Quippy", "Version")
         if ok and not ns.IsSecret(res) and type(res) == "string" and res ~= "" then v = res end
     end
-    return v or "1.8.0"
+    return v or "1.8.1"
 end
 
 local function parseSemVer(str)

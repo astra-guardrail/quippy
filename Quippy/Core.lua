@@ -85,6 +85,7 @@ function ns.NewDefaultSettings()
         autoSpeakInParty = true,    -- Default ON: in a 2-5 player party, auto-sends triggers straight to /party with no click (toggleable off)
         defaultQuipMode = "RANDOM", -- RANDOM or CUSTOM (plain /quip outside active triggers)
         customBlendMode = "BLEND",  -- BLEND (50/50 mix) or ONLY (100% custom when defined for a trigger)
+        guildOptInMigrated = true,  -- v1.8.1+: Guild chat triggers are strictly opt-in (off by default)
         triggers = {
             campfire = true,
             food = true,
@@ -109,7 +110,7 @@ function ns.NewDefaultSettings()
             autorun = true,
             follow = true,
             honorkill = true,
-            honorkillguild = true,
+            honorkillguild = false,
             training = true,
             bosskill = true,
             campplace = true,
@@ -135,7 +136,8 @@ function ns.EnsureDB()
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
-        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true, honorkillguild = true, training = true, bosskill = true, campplace = true, ghostrun = true }
+        s.triggers = { campfire = true, food = true, eatdrink = true, polymorph = true, skillup = true, levelup = true, hearthstone = true, flight = true, cannibalize = true, transport = true, sleepingbag = true, auction = true, innbind = true, partyheal = true, randobuff = true, death = true, emotes = true, gatherfail = true, questprog = true, questready = true, autorun = true, follow = true, honorkill = true, honorkillguild = false, training = true, bosskill = true, campplace = true, ghostrun = true }
+        s.guildOptInMigrated = true
     else
         if s.triggers.levelup == nil then s.triggers.levelup = true end
         if s.triggers.hearthstone == nil then s.triggers.hearthstone = true end
@@ -155,7 +157,12 @@ function ns.EnsureDB()
         if s.triggers.autorun == nil then s.triggers.autorun = true end
         if s.triggers.follow == nil then s.triggers.follow = true end
         if s.triggers.honorkill == nil then s.triggers.honorkill = true end
-        if s.triggers.honorkillguild == nil then s.triggers.honorkillguild = true end
+        if not s.guildOptInMigrated then
+            s.triggers.honorkillguild = false
+            s.guildOptInMigrated = true
+        elseif s.triggers.honorkillguild == nil then
+            s.triggers.honorkillguild = false
+        end
         if s.triggers.training == nil then s.triggers.training = true end
         if s.triggers.bosskill == nil then s.triggers.bosskill = true end
         if s.triggers.campplace == nil then s.triggers.campplace = true end
