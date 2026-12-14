@@ -78,7 +78,7 @@ end
 function ns.NewDefaultSettings()
     return {
         enabled = true,
-        globalCooldown = 120,       -- default global internal cooldown (seconds) across automatic quips
+        globalCooldown = 180,       -- default global internal cooldown (seconds) across automatic quips
         toastDuration = 25,         -- seconds before toast auto-dismisses
         channel = "SAY",            -- SAY, EMOTE, PARTY, SELF
         showToast = true,
@@ -116,7 +116,8 @@ function ns.NewDefaultSettings()
             ghostrun = true,
         },
         skillSteps = {
-            gathering = 1,
+            gathering = 5,
+            skinning = 20,
             combat = 5,
             secondary = 10,
             crafting = 20,
@@ -128,7 +129,7 @@ function ns.EnsureDB()
     QuippyDB = QuippyDB or {}
     QuippyDB.settings = QuippyDB.settings or ns.NewDefaultSettings()
     local s = QuippyDB.settings
-    if not s.globalCooldown then s.globalCooldown = 120 end
+    if not s.globalCooldown then s.globalCooldown = 180 end
     if not s.toastDuration then s.toastDuration = 25 end
     if s.autoSpeakInParty == nil then s.autoSpeakInParty = true end
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
@@ -161,7 +162,9 @@ function ns.EnsureDB()
         if s.triggers.ghostrun == nil then s.triggers.ghostrun = true end
     end
     if not s.skillSteps then
-        s.skillSteps = { gathering = 1, combat = 5, secondary = 10, crafting = 20 }
+        s.skillSteps = { gathering = 5, skinning = 20, combat = 5, secondary = 10, crafting = 20 }
+    else
+        if s.skillSteps.skinning == nil then s.skillSteps.skinning = 20 end
     end
     QuippyDB.chars = QuippyDB.chars or {}
     QuippyDB.feedback = QuippyDB.feedback or {}
@@ -1400,19 +1403,18 @@ ns.SkillMilestones = {
     [300] = true,
 }
 
--- Per-category skill-up trigger step (still gated by the 60s global cooldown & always fires on major milestones):
---   1  : Slow world/gathering skills (Herbalism, Mining, Skinning, Fishing, Lockpicking)
---   5  : Combat skills capped at 5/level (Weapons, Defense) -> ~once per level once caught up
+-- Per-category skill-up trigger step (still gated by the global cooldown & always fires on major milestones):
+--   5  : Slow world/gathering skills (Herbalism, Mining, Fishing, Lockpicking) & combat skills (Weapons, Defense)
 --   10 : Gradual camp/secondary crafts (Cooking, First Aid)
---   20 : Batch crafting professions (Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring)
+--   20 : High-frequency Skinning & batch crafting professions (Alchemy, Blacksmithing, Engineering, Leatherworking, Tailoring)
 ns.SkillTriggerStep = {
-    HERBALISM      = 1,
-    MINING         = 1,
-    SKINNING       = 1,
-    FISHING        = 1,
-    LOCKPICKING    = 1,
-    COMPREHENSION  = 1,
-    ENCHANTING     = 1,
+    HERBALISM      = 5,
+    MINING         = 5,
+    SKINNING       = 20,
+    FISHING        = 5,
+    LOCKPICKING    = 5,
+    COMPREHENSION  = 5,
+    ENCHANTING     = 5,
     WEAPONS        = 5,
     RANGED         = 5,
     WANDS          = 5,
@@ -1451,7 +1453,7 @@ end
 ns.SkillCadenceGroup = {
     HERBALISM      = "gathering",
     MINING         = "gathering",
-    SKINNING       = "gathering",
+    SKINNING       = "skinning",
     FISHING        = "gathering",
     LOCKPICKING    = "gathering",
     COMPREHENSION  = "gathering",
@@ -3878,7 +3880,7 @@ SlashCmdList["QUIP"] = function(msg)
             db.settings.globalCooldown = math.floor(sec)
             ns.Print("Global internal cooldown set to " .. math.floor(sec) .. "s")
         else
-            ns.Print("Current global cooldown: " .. tostring(db.settings.globalCooldown or 60) .. "s (Usage: /quip cooldown <seconds>)")
+            ns.Print("Current global cooldown: " .. tostring(db.settings.globalCooldown or 180) .. "s (Usage: /quip cooldown <seconds>)")
         end
     else
         ns.Print("Commands:")

@@ -1072,17 +1072,20 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
     showToast(line, mode or "campfire", triggerReason)
 end
 
--- Shared global internal cooldown across automatic triggers (default 120s).
--- If the cooldown isn't ready, returns false and skips silently.
-local function tryConsumeGlobalCooldown()
+-- Shared global internal cooldown across automatic triggers (default 180s).
+local function isGlobalCooldownReady()
     local db = ns.EnsureDB()
     if not db.settings.enabled then return false end
-    local cd = (db.settings and db.settings.globalCooldown) or 120
-    local now = time()
-    if now - lastAutoQuipAt < cd then
+    local cd = (db.settings and db.settings.globalCooldown) or 180
+    return (time() - lastAutoQuipAt) >= cd
+end
+
+-- If the cooldown isn't ready, returns false and skips silently.
+local function tryConsumeGlobalCooldown()
+    if not isGlobalCooldownReady() then
         return false
     end
-    lastAutoQuipAt = now
+    lastAutoQuipAt = time()
     return true
 end
 
@@ -1612,8 +1615,8 @@ local function onPolymorphTriggered(spellName)
     if InCombatLockdown() then return end
     local now = time()
     if (now - lastPolymorphQuipAt) < 20 then return end
+    if not tryConsumeGlobalCooldown() then return end
     lastPolymorphQuipAt = now
-    lastAutoQuipAt = now
 
     local line = ns.GeneratePolymorphLine()
     ns.SpeakLine(line, false, "polymorph", "Cast " .. (spellName and spellName ~= "" and spellName or "Polymorph"))
@@ -1628,8 +1631,8 @@ local function onSkillUpTriggered(skillName, skillRank)
     stats.skills[skillName] = skillRank
 
     if not isTriggerEnabled("skillup") then return end
-    -- Trigger according to per-skill cadence (1 for gathering/fishing/lockpicking, 5 for weapons/defense,
-    -- 10 for cooking/first aid, 20 for batch crafting) plus all major milestones
+    -- Trigger according to per-skill cadence (5 for world gathering & weapons/defense,
+    -- 10 for cooking/first aid, 20 for skinning & batch crafting) plus all major milestones
     if not ns.IsSkillTriggerRank(skillName, skillRank) then return end
     if InCombatLockdown() then
         -- Queue combat skill-ups (e.g. Swords/Defense hitting 200 or 300) until combat ends so no taint occurs
@@ -1733,7 +1736,7 @@ ns.RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
     ns.SpeakLine(line, false, "hearthstone", reason)
 end)
 
--- Cannibalize trigger (Forsaken racial — channeled 10s spell, 2-min CD: bypasses 60s global CD!)
+-- Cannibalize trigger (Forsaken racial — channeled 10s spell, gated by global CD)
 local lastCannibalizeAt = 0
 local lastCannibalizeCountAt = 0
 local function onCannibalizeTriggered(source)
@@ -1746,8 +1749,8 @@ local function onCannibalizeTriggered(source)
     if not isTriggerEnabled("cannibalize") then return end
     if InCombatLockdown() then return end
     if (now - lastCannibalizeAt) < 15 then return end
+    if not tryConsumeGlobalCooldown() then return end
     lastCannibalizeAt = now
-    lastAutoQuipAt = now
 
     local line = ns.GenerateCannibalizeLine()
     local reason = "Channeled Cannibalize"
@@ -3311,8 +3314,8 @@ ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, _, msg)
 
     local now = time()
     if (now - lastGatherFailQuipAt) < 45 then return end
+    if not tryConsumeGlobalCooldown() then return end
     lastGatherFailQuipAt = now
-    lastAutoQuipAt = now
 
     local rankNum = tonumber(reqRankStr) or 0
     local nodeName = detectGatherTargetName(canonical)
@@ -3422,13 +3425,16 @@ end
 local function fireQuestReadyQuip(title, dest, questID, questLevel)
     if not isTriggerEnabled("questready") then return end
     if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
-        pendingQuestReady = { title = title, dest = dest, id = questID, level = questLevel, at = time() }
+        if isGlobalCooldownReady() then
+            pendingQuestReady = { title = title, dest = dest, id = questID, level = questLevel, at = time() }
+            pendingQuestProg = nil -- Quest Ready supersedes the final objective progress line!
+        end
         return
     end
     local now = time()
-    if (now - lastQuestReadyQuipAt) < 12 then return end
+    if (now - lastQuestReadyQuipAt) < 30 then return end
+    if not tryConsumeGlobalCooldown() then return end
     lastQuestReadyQuipAt = now
-    lastAutoQuipAt = now
     pendingQuestProg = nil -- Quest Ready supersedes the final objective progress line!
 
     local line = ns.GenerateQuestReadyLine(title, dest, questID, questLevel)
@@ -3477,16 +3483,17 @@ local function fireQuestProgressQuip(kind, targetName, cur, max)
     if not isTriggerEnabled("questprog") then return false end
     local now = time()
     -- Do not double-fire right after a Quest Ready to Turn In toast
-    if (now - lastQuestReadyQuipAt) < 8 then return false end
+    if (now - lastQuestReadyQuipAt) < 30 then return false end
+    local db = ns.EnsureDB()
+    local cd = (db.settings and db.settings.globalCooldown) or 180
+    if (now - lastQuestProgQuipAt) < math.max(60, cd) then return false end
     if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+        if not isGlobalCooldownReady() then return false end
         pendingQuestProg = { kind = kind, target = targetName, cur = cur, max = max, at = now }
         return true
     end
-    -- Already strictly gated to 3 milestones (first, above halfway, 1 remaining),
-    -- so use a short 4s anti-collision debounce instead of the 60s global cooldown!
-    if (now - lastQuestProgQuipAt) < 4 then return false end
+    if not tryConsumeGlobalCooldown() then return false end
     lastQuestProgQuipAt = now
-    lastAutoQuipAt = now
 
     local line = ns.GenerateQuestProgressLine(kind, targetName, cur, max)
     local reason = string.format("Quest %s: %s (%d/%d)", (kind == "slay") and "Slaying" or "Collection", targetName, cur, max)
@@ -3498,14 +3505,28 @@ end
     local prevObjCounts = {}
     local initialized = false
 
+    local function normalizeQuestTargetKey(name)
+        local s = (name or ""):lower():gsub("[^%w%s]", ""):gsub("%s+", " "):gsub("^%s*(.-)%s*$", "%1")
+        if #s > 4 and s:sub(-1) == "s" and s:sub(-2) ~= "ss" then
+            s = s:sub(1, -2)
+        end
+        return s
+    end
+
+    local function makeQuestObjKey(kind, targetName, max)
+        return kind .. ":" .. normalizeQuestTargetKey(targetName) .. ":" .. tostring(max)
+    end
+
     local function handleQuestObjectiveMilestone(kind, targetName, cur, max)
         if not isTriggerEnabled("questprog") then return end
         if not kind or not targetName or targetName == "" then return end
         if cur <= 0 or max <= 0 or cur >= max then return end
+        local gt = GetTime and GetTime() or time()
+        if gt < questWarmupUntil then return end
 
         ns._questHalfwayFired = ns._questHalfwayFired or {}
         ns._questLastSeenCur = ns._questLastSeenCur or {}
-        local objKey = kind .. ":" .. targetName:lower() .. ":" .. tostring(max)
+        local objKey = makeQuestObjKey(kind, targetName, max)
 
         -- Dedupe between UI_INFO_MESSAGE and QUEST_LOG_UPDATE for the same (objective, count)
         if (ns._questLastSeenCur[objKey] or 0) >= cur then
@@ -3516,21 +3537,20 @@ end
             ns._questHalfwayFired[objKey] = nil
         end
 
-        -- Strict anti-spam milestones for kill & collection quests:
-        --   1. First one (1/N, for N >= 2)
-        --   2. First hit above halfway (> N/2, once per objective)
-        --   3. Only 1 remaining ((N-1)/N, for N >= 3)
-        -- (Quest completion N/N is handled by Quest Ready to Turn In.)
-        local isFirst = (max >= 2 and cur == 1)
-        local isOneLeft = (max >= 3 and cur == (max - 1))
-        local isAboveHalf = (max >= 4 and cur > (max / 2) and cur < (max - 1) and not ns._questHalfwayFired[objKey])
-        if not (isFirst or isAboveHalf or isOneLeft) then
+        -- Anti-spam pacing for kill & collection quests:
+        --   * Skip short objectives (< 6 required) — Quest Ready to Turn In handles them.
+        --   * Fire at most ONCE per objective: only when crossing halfway (ceil(N/2)), never at 1/N or (N-1)/N.
+        --   * Always gated by the Global Internal Cooldown (never spams across overlapping quests).
+        if max < 6 then return end
+        local halfway = math.ceil(max / 2)
+        if cur < halfway or ns._questHalfwayFired[objKey] then
             return
         end
 
-        if fireQuestProgressQuip(kind, targetName, cur, max) and isAboveHalf then
-            ns._questHalfwayFired[objKey] = true
-        end
+        -- Mark halfway as handled on the first crossing so a cooldown-skipped objective
+        -- does not keep retrying on every subsequent kill or loot drop.
+        ns._questHalfwayFired[objKey] = true
+        fireQuestProgressQuip(kind, targetName, cur, max)
     end
 
     local function parseQuestProgressText(msg)
@@ -3562,6 +3582,8 @@ end
 
     -- Also diff quest objectives on QUEST_LOG_UPDATE so collection quests that don't emit UI_INFO_MESSAGE still trigger!
     local function scanAllObjectives(fireOnIncrease)
+        ns._questHalfwayFired = ns._questHalfwayFired or {}
+        ns._questLastSeenCur = ns._questLastSeenCur or {}
         local nextCounts = {}
         local entries = scanQuestLogEntries()
         for _, e in ipairs(entries) do
@@ -3585,8 +3607,22 @@ end
                                 if max <= 0 then max = pMax end
                                 local key = tostring(qID) .. ":" .. tostring(idx)
                                 nextCounts[key] = cur
-                                if fireOnIncrease and initialized and cur > (prevObjCounts[key] or 0) and cur < max and tName ~= "" then
-                                    handleQuestObjectiveMilestone(kind, tName, cur, max)
+                                if tName ~= "" and max > 0 then
+                                    local objKey = makeQuestObjKey(kind, tName, max)
+                                    if not fireOnIncrease then
+                                        ns._questLastSeenCur[objKey] = cur
+                                        if max >= 6 and cur >= math.ceil(max / 2) then
+                                            ns._questHalfwayFired[objKey] = true
+                                        end
+                                    else
+                                        if cur < (ns._questLastSeenCur[objKey] or 0) then
+                                            ns._questLastSeenCur[objKey] = cur
+                                            ns._questHalfwayFired[objKey] = nil
+                                        end
+                                        if initialized and cur > (prevObjCounts[key] or 0) and cur < max then
+                                            handleQuestObjectiveMilestone(kind, tName, cur, max)
+                                        end
+                                    end
                                 end
                             end
                         end
@@ -3982,8 +4018,8 @@ local function buildOptionsContents(parent, isStandalone)
         y = y - 32
     end
 
-    addSlider("Global Internal Cooldown", 5, 300, 5, "s",
-        function() return ns.EnsureDB().settings.globalCooldown or 120 end,
+    addSlider("Global Internal Cooldown", 5, 600, 5, "s",
+        function() return ns.EnsureDB().settings.globalCooldown or 180 end,
         function(v) ns.EnsureDB().settings.globalCooldown = v end)
 
     addSlider("Toast Auto-Dismiss Time", 5, 60, 5, "s",
@@ -4060,7 +4096,8 @@ local function buildOptionsContents(parent, isStandalone)
     y = y - 22
 
     local cadDefs = {
-        { key = "gathering", label = "Gather / Fish / Lock / Comp / Ench" },
+        { key = "gathering", label = "Herb / Mining / Fish / Lock / Ench" },
+        { key = "skinning",  label = "Skinning" },
         { key = "combat",    label = "Weapons & Defense (291+: every 1)" },
         { key = "secondary", label = "Cooking & First Aid" },
         { key = "crafting",  label = "Batch Crafting Professions" },
@@ -4768,7 +4805,7 @@ local function getInstalledVersion()
         local ok, res = pcall(GetAddOnMetadata, "Quippy", "Version")
         if ok and not ns.IsSecret(res) and type(res) == "string" and res ~= "" then v = res end
     end
-    return v or "1.7.0"
+    return v or "1.8.0"
 end
 
 local function parseSemVer(str)
