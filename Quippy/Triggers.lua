@@ -358,6 +358,10 @@ end
 -- and enforcing WoW's 255-byte chat limit so a link is never truncated mid-escape.
 local function sanitizeChatLine(line)
     local s = tostring(line or ""):gsub("[\r\n]+", " ")
+    -- Unwrap accidental outer [...] around a valid hyperlink (double-bracketed links corrupt WoW's chat parser!)
+    s = s:gsub("%[(|c%x%x%x%x%x%x%x%x|H[^|]+|h%[[^%]]+%]|h|r)%]", "%1")
+    s = s:gsub("%[(|cn[^|:]+:|H[^|]+|h%[[^%]]+%]|h|r)%]", "%1")
+    s = s:gsub("%[(|H[^|]+|h%[[^%]]+%]|h)%]", "%1")
     local links = {}
     local function stash(lk)
         links[#links + 1] = lk
@@ -1054,9 +1058,9 @@ function ns.SpeakLine(line, fromHardwareEvent, mode, triggerReason)
         end
     end
 
-    -- Optional Questie-style Auto-Speak in Party (no click needed — Blizzard permits SendChatMessage to PARTY!)
+    -- Optional opt-in Auto-Speak in Party (OFF by default — only sends if user explicitly turns it on!)
     -- Keeps passing-stranger buffs and honorable kills on the /yell toast so the world hears them!
-    if not fromHardwareEvent and db.settings and db.settings.autoSpeakInParty and ch ~= "SELF" and mode ~= "randobuff" and mode ~= "honorkill" and SendChat then
+    if not fromHardwareEvent and db.settings and db.settings.autoSpeakInParty == true and ch ~= "SELF" and mode ~= "randobuff" and mode ~= "honorkill" and SendChat then
         local inParty = ns.IsInStandardParty and ns.IsInStandardParty()
         if inParty then
             local ok = pcall(SendChat, sanitizeChatLine(line), "PARTY")
@@ -2500,7 +2504,21 @@ do
         if not db.settings.enabled or not isTriggerEnabled("training") then return end
         if not ns.isReadyForLiveEvents then return end
 
-        local cleanName = ns.SafeStr(rawSpellName, ""):gsub("^%s*(.-)%s*$", "%1"):gsub("%.$", "")
+        local rawStr = ns.SafeStr(rawSpellName, "")
+        if (type(spellID) ~= "number" or spellID <= 0) and rawStr ~= "" then
+            local embID = rawStr:match("|Hspell:(%d+)")
+            if embID then spellID = tonumber(embID) end
+        end
+        local embLabel = rawStr:match("|h%[([^%]]+)%]|h")
+        local cleanName = (embLabel and embLabel ~= "") and embLabel or rawStr
+        cleanName = cleanName
+            :gsub("|c%x%x%x%x%x%x%x%x", "")
+            :gsub("|cn[^|:]+:", "")
+            :gsub("|r", "")
+            :gsub("|H[^|]*|h", "")
+            :gsub("|h", "")
+            :gsub("^%s*(.-)%s*$", "%1")
+            :gsub("%.$", "")
         if cleanName == "" and type(spellID) == "number" and spellID > 0 then
             if C_Spell and C_Spell.GetSpellInfo then
                 local ok, info = pcall(C_Spell.GetSpellInfo, spellID)
@@ -3971,16 +3989,16 @@ local function buildOptionsContents(parent, isStandalone)
     end
     y = y - 28
 
-    local autoPartyCb = addCheckbox("Auto-speak triggers in Party (no click, Questie-style)",
-        function() return ns.EnsureDB().settings.autoSpeakInParty end,
-        function(v) ns.EnsureDB().settings.autoSpeakInParty = v end,
+    local autoPartyCb = addCheckbox("Auto-speak triggers in Party (opt-in, no click)",
+        function() return ns.EnsureDB().settings.autoSpeakInParty == true end,
+        function(v) ns.EnsureDB().settings.autoSpeakInParty = v and true or false end,
         leftX, y)
     autoPartyCb:SetScript("OnEnter", function(self)
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText("Auto-Speak in Party", 1, 0.85, 0.35)
-            GameTooltip:AddLine("When in a 2-5 player party, automatically sends triggered quips straight to /party without needing a click.", 1, 1, 1, true)
-            GameTooltip:AddLine("Solo /say and passing-stranger buffs still use the 1-click toast (Blizzard requires a click for open-world /say).", 0.8, 0.85, 0.9, true)
+            GameTooltip:SetText("Auto-Speak in Party (Off by Default)", 1, 0.85, 0.35)
+            GameTooltip:AddLine("Off by default so Quippy never auto-posts to /party unless you turn this on.", 1, 1, 1, true)
+            GameTooltip:AddLine("When enabled in a 2-5 player party, automatically sends triggered quips straight to /party without needing a click.", 0.8, 0.85, 0.9, true)
             GameTooltip:Show()
         end
     end)
@@ -4812,7 +4830,7 @@ local function getInstalledVersion()
         local ok, res = pcall(GetAddOnMetadata, "Quippy", "Version")
         if ok and not ns.IsSecret(res) and type(res) == "string" and res ~= "" then v = res end
     end
-    return v or "1.8.1"
+    return v or "1.8.2"
 end
 
 local function parseSemVer(str)
@@ -4930,14 +4948,14 @@ ns.RegisterEvent("GROUP_ROSTER_UPDATE", function()
     if wasInPartyMode == false and inParty then
         local db = ns.EnsureDB()
         local ch = (db.settings and db.settings.channel) or "SAY"
-        if db.settings and db.settings.enabled and db.settings.autoSpeakInParty and ch ~= "SELF" and SendChat then
+        if db.settings and db.settings.enabled and db.settings.autoSpeakInParty == true and ch ~= "SELF" and SendChat then
             local now = time()
             if (now - lastPartyJoinAnnounceAt) >= 15 then
                 lastPartyJoinAnnounceAt = now
                 C_Timer.After(1.2, function()
                     if not ns.IsInStandardParty() then return end
                     local curDb = ns.EnsureDB()
-                    if not (curDb.settings and curDb.settings.enabled and curDb.settings.autoSpeakInParty) then return end
+                    if not (curDb.settings and curDb.settings.enabled and curDb.settings.autoSpeakInParty == true) then return end
                     pcall(SendChat, "[Quippy AddOn: Party-mode role-playing engaged]", "PARTY")
                 end)
             end

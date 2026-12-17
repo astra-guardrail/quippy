@@ -82,10 +82,11 @@ function ns.NewDefaultSettings()
         toastDuration = 25,         -- seconds before toast auto-dismisses
         channel = "SAY",            -- SAY, EMOTE, PARTY, SELF
         showToast = true,
-        autoSpeakInParty = true,    -- Default ON: in a 2-5 player party, auto-sends triggers straight to /party with no click (toggleable off)
+        autoSpeakInParty = false,   -- Default OFF (strictly opt-in): if enabled, auto-sends triggers to /party when in a 2-5 player party
         defaultQuipMode = "RANDOM", -- RANDOM or CUSTOM (plain /quip outside active triggers)
         customBlendMode = "BLEND",  -- BLEND (50/50 mix) or ONLY (100% custom when defined for a trigger)
         guildOptInMigrated = true,  -- v1.8.1+: Guild chat triggers are strictly opt-in (off by default)
+        partyOptInMigrated = true,  -- v1.8.2+: Party auto-posting is strictly opt-in (off by default)
         triggers = {
             campfire = true,
             food = true,
@@ -132,7 +133,12 @@ function ns.EnsureDB()
     local s = QuippyDB.settings
     if not s.globalCooldown then s.globalCooldown = 180 end
     if not s.toastDuration then s.toastDuration = 25 end
-    if s.autoSpeakInParty == nil then s.autoSpeakInParty = true end
+    if not s.partyOptInMigrated then
+        s.autoSpeakInParty = false
+        s.partyOptInMigrated = true
+    elseif s.autoSpeakInParty == nil then
+        s.autoSpeakInParty = false
+    end
     if s.defaultQuipMode ~= "CUSTOM" and s.defaultQuipMode ~= "RANDOM" then s.defaultQuipMode = "RANDOM" end
     if s.customBlendMode ~= "ONLY" and s.customBlendMode ~= "BLEND" then s.customBlendMode = "BLEND" end
     if not s.triggers then
@@ -3088,13 +3094,35 @@ local function findSpellIDInSpellbook(baseName, rankText, isPet)
 end
 
 -- Returns a real Blizzard Shift-click spell link (|cff71d5ff|Hspell:...|h[Name]|h|r) when available,
--- or safely falls back to "[Spell Name]" without ever fabricating an invalid hyperlink!
+-- or safely falls back to plain "Spell Name" without ever double-wrapping an existing hyperlink!
 function ns.ResolveSpellLink(spellID, spellName, isPet)
-    local cleanName = ns.SafeStr(spellName, ""):gsub("^%s*(.-)%s*$", "%1"):gsub("%.$", "")
+    local rawName = ns.SafeStr(spellName, "")
+    local sid = (type(spellID) == "number" and spellID > 0) and spellID or nil
+
+    -- If caller passed a raw Blizzard hyperlink (e.g. from CHAT_MSG_SYSTEM or /quip train <shift-click>),
+    -- extract its embedded spellID and plain display label instead of wrapping escape codes in [...]!
+    if rawName:find("|Hspell:", 1, true) then
+        if not sid then
+            local embID = rawName:match("|Hspell:(%d+)")
+            if embID then sid = tonumber(embID) end
+        end
+        local embLabel = rawName:match("|h%[([^%]]+)%]|h")
+        if embLabel and embLabel ~= "" then
+            rawName = embLabel
+        end
+    end
+    local cleanName = rawName
+        :gsub("|c%x%x%x%x%x%x%x%x", "")
+        :gsub("|cn[^|:]+:", "")
+        :gsub("|r", "")
+        :gsub("|H[^|]*|h", "")
+        :gsub("|h", "")
+        :gsub("^%s*(.-)%s*$", "%1")
+        :gsub("%.$", "")
+
     local baseName, rankText = cleanName:match("^(.-)%s*%(([^%)]+)%)$")
     baseName = (baseName and baseName ~= "") and baseName or cleanName
 
-    local sid = (type(spellID) == "number" and spellID > 0) and spellID or nil
     if sid and baseName == "" then
         if C_Spell and C_Spell.GetSpellInfo then
             local ok, info = pcall(C_Spell.GetSpellInfo, sid)
@@ -3136,9 +3164,9 @@ function ns.ResolveSpellLink(spellID, spellName, isPet)
     end
 
     if cleanName ~= "" then
-        return "[" .. cleanName .. "]"
+        return cleanName
     end
-    return "[New Ability]"
+    return "a new ability"
 end
 
 function ns.PickSampleTrainedSpell(isPet, classFile)
